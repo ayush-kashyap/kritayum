@@ -6,10 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "pin-codes:update": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/update-pin-codes.mjs",
+    "categories:seed": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-categories.mjs"
   },
   "dependencies": {
-    "next": "16.4.2",
+    "aws4fetch": "^1.0.20",
+    "lucide-react": "^1.58.0",
+    "mongoose": "^9.13.4",
+    "next": "16.5.1",
+    "nodemailer": "^10.6.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
@@ -19,7 +25,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.2",
+    "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

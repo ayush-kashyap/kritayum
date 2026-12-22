@@ -1,0 +1,209 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ChevronDown, Mail } from "lucide-react";
+import type { ReactNode } from "react";
+import { ORDERS_EMAIL, SUPPORT_EMAIL } from "@/app/lib/site";
+
+export const metadata: Metadata = {
+  title: "Help center | Kritayum",
+  description: "Answers about signing in to Kritayum, managing your account, saving delivery addresses and your privacy.",
+};
+
+const CONTACTS = [
+  { label: "Orders and deliveries", email: ORDERS_EMAIL },
+  { label: "Your account and everything else", email: SUPPORT_EMAIL },
+];
+
+const linkClass = "font-bold text-brand underline underline-offset-4 hover:opacity-80";
+
+type Topic = { id: string; title: string; questions: { question: string; answer: ReactNode }[] };
+
+const TOPICS: Topic[] = [
+  {
+    id: "signing-in",
+    title: "Signing in",
+    questions: [
+      {
+        question: "How do I sign in or create an account?",
+        answer: (
+          <>
+            Choose the profile icon at the top of any page, then <b>Sign in / Sign up</b>. Enter your email address and
+            we&apos;ll email you a 6-digit code. If you&apos;re new, we&apos;ll ask for your name, gender and date of
+            birth to create your account.
+          </>
+        ),
+      },
+      {
+        question: "Do I need a password?",
+        answer:
+          "No. Kritayum uses one-time codes instead of passwords, so there's nothing to remember, reset or have stolen. Each code works once and expires after 10 minutes.",
+      },
+      {
+        question: "I didn't get my code",
+        answer:
+          "Check your spam or promotions folder, and make sure the email address is spelled correctly. You can ask for a new code after a minute, up to 5 codes an hour. Always use the latest code you received.",
+      },
+      {
+        question: "My code doesn't work",
+        answer:
+          "Codes expire after 10 minutes and stop working after 5 wrong tries. Ask for a new code and enter the one from the newest email.",
+      },
+      {
+        question: "How long do I stay signed in?",
+        answer: "30 days on each device, or until you sign out. You can sign out from the profile menu or your account page.",
+      },
+    ],
+  },
+  {
+    id: "your-account",
+    title: "Your account",
+    questions: [
+      {
+        question: "How do I change my name, mobile number or date of birth?",
+        answer: (
+          <>
+            Go to <Link href="/account/settings" className={linkClass}>Account center</Link>, edit your personal details
+            and choose <b>Save changes</b>.
+          </>
+        ),
+      },
+      {
+        question: "How do I change my email address?",
+        answer: (
+          <>
+            In <Link href="/account/settings" className={linkClass}>Account center</Link>, choose <b>Change email</b>.
+            We&apos;ll send a code to the new address, and once you enter it you&apos;ll sign in with the new email.
+          </>
+        ),
+      },
+    ],
+  },
+  {
+    id: "addresses",
+    title: "Delivery addresses",
+    questions: [
+      {
+        question: "How do I add or change a delivery address?",
+        answer: (
+          <>
+            Go to <Link href="/account/addresses" className={linkClass}>Addresses</Link> to add, edit or remove an
+            address. You can save up to 20.
+          </>
+        ),
+      },
+      {
+        question: "How does the PIN code search work?",
+        answer:
+          "Type your 6-digit PIN code and pick your area from the list of post offices in it, which comes from India Post. We fill in the area, city and state; you add your flat, house number and street, and can change the area. To change the city or state, change the PIN code. When you're at the delivery address, you can use \"Use current location\" instead: it finds your PIN code and area with Google Maps. Your location is sent to Google only for this, and we don't keep it.",
+      },
+      {
+        question: "What is a default address?",
+        answer:
+          "It's the address we pick first for your orders, shown under \"Delivering to\" at the top of the page. Your first address becomes the default. To change it, choose another address from \"Delivering to\", or choose Set as default on it in Addresses.",
+      },
+    ],
+  },
+  {
+    id: "privacy",
+    title: "Privacy and deleting your account",
+    questions: [
+      {
+        question: "What information do you keep about me?",
+        answer: (
+          <>
+            Your <Link href="/account/privacy" className={linkClass}>Privacy center</Link> lists everything stored with
+            your account.
+          </>
+        ),
+      },
+      {
+        question: "How do I delete my account?",
+        answer: (
+          <>
+            In your <Link href="/account/privacy" className={linkClass}>Privacy center</Link>, choose{" "}
+            <b>Delete account</b>. We&apos;ll email you a code to confirm it&apos;s you. Deleting removes your details
+            and saved addresses for good.
+          </>
+        ),
+      },
+    ],
+  },
+];
+
+export default function HelpCenterPage() {
+  return (
+    <main className="mx-auto w-full max-w-3xl px-5 pt-6 pb-16 sm:px-8 lg:pt-10">
+      <p className="text-sm font-bold tracking-[0.2em] text-muted-foreground uppercase">Help center</p>
+      <h1 className="mt-2 text-3xl font-bold text-brand sm:text-4xl">How can we help?</h1>
+      <p className="mt-2 text-muted-foreground">Answers to common questions about signing in, your account and addresses.</p>
+
+      <nav aria-label="Help topics" className="mt-8">
+        <ul className="flex flex-wrap gap-2">
+          {TOPICS.map((topic) => (
+            <li key={topic.id}>
+              <a
+                href={`#${topic.id}`}
+                className="inline-flex rounded-full border border-primary/40 px-4 py-2 text-sm font-bold text-brand hover:bg-primary/5"
+              >
+                {topic.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div className="mt-10 space-y-10">
+        {TOPICS.map((topic) => (
+          <section key={topic.id} id={topic.id} aria-labelledby={`${topic.id}-title`} className="scroll-mt-6">
+            <h2 id={`${topic.id}-title`} className="text-2xl font-bold text-brand">
+              {topic.title}
+            </h2>
+            <div className="mt-4 divide-y rounded-2xl border bg-card">
+              {topic.questions.map(({ question, answer }) => (
+                <details key={question} className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 font-bold hover:text-brand [&::-webkit-details-marker]:hidden">
+                    {question}
+                    <ChevronDown
+                      className="size-5 shrink-0 text-muted-foreground group-open:rotate-180 motion-safe:transition-transform"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div className="px-5 pb-5 leading-relaxed text-foreground/80">{answer}</div>
+                </details>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <section aria-labelledby="contact-title" className="mt-12 rounded-2xl bg-primary p-6 text-primary-foreground sm:p-8">
+        <div className="flex items-center gap-4">
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary-foreground/15">
+            <Mail className="size-6" aria-hidden="true" />
+          </span>
+          <div>
+            <h2 id="contact-title" className="text-xl font-bold">
+              Still need help?
+            </h2>
+            <p className="mt-1 opacity-90">Email us and we&apos;ll get back to you.</p>
+          </div>
+        </div>
+        <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {CONTACTS.map((contact) => (
+            <div key={contact.email} className="rounded-xl bg-primary-foreground/10 px-4 py-3">
+              <dt className="text-sm opacity-90">{contact.label}</dt>
+              <dd className="mt-0.5">
+                <a
+                  href={`mailto:${contact.email}`}
+                  className="font-bold wrap-break-word underline underline-offset-4 hover:opacity-80"
+                >
+                  {contact.email}
+                </a>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </main>
+  );
+}

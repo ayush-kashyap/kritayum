@@ -1,26 +1,135 @@
 @import "tailwindcss";
 
+/* dark: matches the active theme: class="dark" on <html>, or the OS setting when no class is set */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not(.light), :root:not(.light) *) {
+      @slot;
+    }
+  }
+}
+
+/*
+ * Every color is light-dark(<light value>, <dark value>), so all color
+ * utilities switch with the theme. The theme follows the OS setting;
+ * add class="light" or class="dark" to <html> to force one.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+
+  --background: light-dark(#f8f2e8, #282321); /* Cream / Dark Espresso */
+  --foreground: light-dark(#282321, #f8f2e8);
+  --brand: light-dark(#5b4035, #f8f2e8); /* Brand-colored text: Mocha / Cream */
+  --primary: light-dark(#5b4035, #c7a77b);
+  --primary-foreground: light-dark(#f8f2e8, #282321);
+  --accent: light-dark(#c7a77b, #5b4035);
+  --accent-foreground: light-dark(#282321, #f8f2e8);
+  --border: light-dark(#d9c3aa, #5b4035); /* Sand / Mocha */
+  --card: light-dark(#f0e6d9, #332c29); /* Cream deepened toward Sand */
+  --card-foreground: light-dark(#282321, #f8f2e8);
+  --muted-foreground: light-dark(#8a7869, #a89585);
+  --destructive: light-dark(#a84f32, #d0714f); /* Sale accent */
+  --destructive-foreground: light-dark(#ffffff, #282321);
+  --ring: #c7a77b;
+  /* The menu strip under the search bar, in the buttons' colours: Mocha / Gold */
+  --nav: var(--primary);
+  --nav-foreground: var(--primary-foreground);
+  --nav-accent: var(--accent); /* Under the open menu item: Gold / Mocha */
+}
+
+:root.light {
+  color-scheme: light;
+}
+
+:root.dark {
+  color-scheme: dark;
 }
 
 @theme inline {
+  --color-brand: var(--brand);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --color-border: var(--border);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-ring: var(--ring);
+  --color-nav: var(--nav);
+  --color-nav-foreground: var(--nav-foreground);
+  --color-nav-accent: var(--nav-accent);
+  --font-serif: var(--font-pagella), "Iowan Old Style", Georgia, "Palatino Linotype", Palatino, "URW Palladio L", P052, serif;
+  --default-font-family: var(--font-serif);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* The blinking caret in the sign-in code boxes */
+@theme {
+  --animate-caret-blink: caret-blink 1.1s step-end infinite;
+
+  @keyframes caret-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border);
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-foreground);
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* The shop's and the admin panel's headers stay at the top of the screen (position: sticky). Their
+   heights, so what sticks below them clears them (top-below-header) and jumps to a section and
+   keyboard focus stop below them (scroll-padding). Keep in step with site-header.tsx and
+   v1/admin/layout.tsx. */
+:root:has(#site-header) {
+  /* Phones: the top row, the search box's row and the delivery strip */
+  --header-height: 9.5rem;
+  /* Tablets: the top row */
+  @media (width >= 48rem) {
+    --header-height: 4rem;
+  }
+  /* Wide screens: the top row and the menu strip */
+  @media (width >= 64rem) {
+    --header-height: 8rem;
+  }
+}
+
+:root:has(#admin-header) {
+  /* The top row, the tabs and the border under them */
+  --header-height: 6.875rem;
+  @media (width >= 64rem) {
+    --header-height: 7.875rem;
+  }
+}
+
+html {
+  scroll-padding-top: var(--header-height, 0px);
+}
+
+/* For things that stick while the page scrolls: 1.5rem below the header */
+@utility top-below-header {
+  top: calc(var(--header-height, 0px) + 1.5rem);
 }
