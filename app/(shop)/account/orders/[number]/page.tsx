@@ -3,8 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { CircleCheck, ChevronLeft } from "lucide-react";
+import DesignSummary from "@/app/components/design-summary";
 import ShippingFee from "@/app/components/shipping-fee";
-import { formatRupees } from "@/app/lib/cart-rules";
+import { cartItemKey, formatRupees } from "@/app/lib/cart-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import {
   canChangeAddress,
@@ -17,7 +18,7 @@ import {
 import { checkAwaitingPayments, findOrder } from "@/app/lib/orders";
 import { productPath } from "@/app/lib/product-view";
 import { getShopSettings } from "@/app/lib/shop-settings";
-import { ORDERS_EMAIL } from "@/app/lib/site";
+import { SUPPORT_EMAIL } from "@/app/lib/site";
 import { AccountUnavailable, formatPhone, Loading, Skeleton } from "../../account-ui";
 import { loadAccount, type Account } from "../../load-account";
 import { itemCount, OrderItemPhoto, OrderStatusBadge } from "../order-ui";
@@ -105,7 +106,7 @@ function Order({
             </h2>
             <ul className="mt-4 divide-y">
               {order.items.map((item) => (
-                <li key={`${item.productId}:${item.size}`} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+                <li key={cartItemKey({ productId: item.productId, size: item.size, design: item.design })} className="flex gap-4 py-4 first:pt-0 last:pb-0">
                   <OrderItemPhoto image={item.image} className="w-16" />
                   <div className="min-w-0 flex-1">
                     <Link href={productPath(item.slug)} className="font-bold text-foreground hover:underline">
@@ -120,6 +121,7 @@ function Order({
                         <span className="ml-2 text-muted-foreground line-through">{formatRupees(item.mrp * item.quantity)}</span>
                       )}
                     </p>
+                    {item.design && <DesignSummary design={item.design} />}
                     <ReturnRequest orderNumber={order.number} item={item} delivered={delivered} />
                   </div>
                 </li>
@@ -174,6 +176,7 @@ function Order({
               <PriceRow label="Total MRP" value={formatRupees(order.totalMrp)} />
               {order.discount > 0 && <PriceRow label="Discount on MRP" value={`−${formatRupees(order.discount)}`} />}
               <PriceRow label="Shipping fee" value={<ShippingFee charged={order.delivery} waived={order.shippingWaived} />} />
+              {order.coupon && <PriceRow label={`Coupon (${order.coupon.code})`} value={`−${formatRupees(order.coupon.discount)}`} />}
               <div className="flex justify-between gap-4 border-t pt-4 font-bold text-foreground">
                 <dt>{totalLabel(order)}</dt>
                 <dd>{formatRupees(order.total)}</dd>
@@ -200,10 +203,10 @@ function Order({
           <p className="text-sm text-muted-foreground">
             Questions about this order? Write to{" "}
             <a
-              href={`mailto:${ORDERS_EMAIL}?subject=${encodeURIComponent(`Order ${order.number}`)}`}
+              href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Order ${order.number}`)}`}
               className="font-bold text-brand underline underline-offset-4"
             >
-              {ORDERS_EMAIL}
+              {SUPPORT_EMAIL}
             </a>{" "}
             with your order number.
           </p>

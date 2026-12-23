@@ -10,6 +10,8 @@ import { listAdminProducts, PAGE_SIZE, PRODUCT_FILTERS, type ProductFilter } fro
 import { getCategoryTree } from "@/app/lib/categories";
 import { categoryLabel } from "@/app/lib/category-tree";
 import { isDatabaseUnavailable } from "@/app/lib/db";
+import type { AdminProduct } from "@/app/lib/product-form";
+import { LOW_STOCK } from "@/app/lib/stock";
 import { AdminUnavailable, formatDate, PriceText, ProductThumb, StatusBadge } from "../admin-ui";
 import DeleteProductButton from "./delete-product-button";
 import VisibilityButton from "./visibility-button";
@@ -204,7 +206,10 @@ async function ProductList({ searchParams }: { searchParams: PageProps<"/v1/admi
                     <td className="px-4 py-3">
                       <PriceText price={product.price} mrp={product.mrp} />
                     </td>
-                    <td className="max-w-40 truncate px-4 py-3">{product.sizes.join(", ")}</td>
+                    <td className="max-w-48 px-4 py-3">
+                      <span className="block truncate">{product.sizes.join(", ")}</span>
+                      <StockSummary product={product} />
+                    </td>
                     <td className="px-4 py-3">
                       <StatusBadge visible={product.visible} />
                     </td>
@@ -280,5 +285,29 @@ export default function AdminProductsPage({ searchParams }: PageProps<"/v1/admin
         </Suspense>
       </div>
     </>
+  );
+}
+
+// How its stock stands, for a product whose stock is counted: sizes sold out and running low
+function StockSummary({ product }: { product: AdminProduct }) {
+  if (!product.trackStock) return null;
+  const gone = product.sizes.filter((size) => (product.stock[size] ?? 0) <= 0);
+  const low = product.sizes.filter((size) => {
+    const left = product.stock[size] ?? 0;
+    return left > 0 && left <= LOW_STOCK;
+  });
+  if (gone.length === 0 && low.length === 0) {
+    const total = product.sizes.reduce((sum, size) => sum + (product.stock[size] ?? 0), 0);
+    return <span className="block text-xs text-muted-foreground">{total.toLocaleString("en-IN")} in stock</span>;
+  }
+  return (
+    <span className="block text-xs font-bold">
+      {gone.length > 0 && (
+        <span className="block text-destructive">{gone.length === product.sizes.length ? "Sold out" : `Sold out: ${gone.join(", ")}`}</span>
+      )}
+      {low.length > 0 && (
+        <span className="block text-amber-700 dark:text-amber-400">Low: {low.map((size) => `${size} (${product.stock[size]})`).join(", ")}</span>
+      )}
+    </span>
   );
 }

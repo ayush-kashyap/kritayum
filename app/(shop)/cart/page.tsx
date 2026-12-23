@@ -4,13 +4,15 @@ import { Suspense, type ReactNode } from "react";
 import { ShoppingBag } from "lucide-react";
 import { primaryButtonClass } from "@/app/components/forms/styles";
 import ShippingFee from "@/app/components/shipping-fee";
-import { getCart, type Cart } from "@/app/lib/cart";
+import { getCart, getCouponOffers, type Cart } from "@/app/lib/cart";
 import { cartItemKey, formatRupees } from "@/app/lib/cart-rules";
+import type { CouponOffer } from "@/app/lib/coupon-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { loginPathFor } from "@/app/lib/return-path";
 import { Loading, Skeleton } from "../account/account-ui";
 import RetryButton from "../account/retry-button";
 import { CartChangesProvider, CartItem, UnavailableCartItem } from "./cart-item";
+import CouponBox from "./coupon-box";
 
 export const metadata: Metadata = {
   title: "Cart | Kritayum",
@@ -34,10 +36,17 @@ function PriceRow({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function PriceSummary({ cart }: { cart: Cart }) {
+function PriceSummary({ cart, offers }: { cart: Cart; offers: CouponOffer[] }) {
+  const couponDiscount = cart.coupon?.discount ?? 0;
+  const saved = cart.discount + couponDiscount;
   return (
-    <section aria-labelledby="price-heading" className="rounded-2xl border bg-card p-5 sm:p-6 lg:sticky lg:top-below-header">
-      <h2 id="price-heading" className="text-lg font-bold text-brand">
+    // Stays in view beside the items; on a short screen it scrolls by itself, so "Place order" is never out of reach
+    <section
+      aria-labelledby="price-heading"
+      className="rounded-2xl border bg-card p-5 sm:p-6 lg:sticky lg:top-below-header lg:max-h-[calc(100dvh-var(--header-height,0px)-3rem)] lg:overflow-y-auto lg:overscroll-contain"
+    >
+      <CouponBox signedIn={cart.signedIn} coupon={cart.coupon} offers={offers} loginHref={loginPathFor(CART_PATH)} />
+      <h2 id="price-heading" className="mt-5 text-lg font-bold text-brand">
         Price details{" "}
         <span className="font-normal text-muted-foreground">
           ({cart.count} {cart.count === 1 ? "item" : "items"})
@@ -47,17 +56,18 @@ function PriceSummary({ cart }: { cart: Cart }) {
         <PriceRow label="Total MRP" value={formatRupees(cart.totalMrp)} />
         {cart.discount > 0 && <PriceRow label="Discount on MRP" value={`−${formatRupees(cart.discount)}`} />}
         <PriceRow label="Shipping fee" value={<ShippingFee charged={cart.delivery} waived={cart.shippingWaived} />} />
+        {cart.coupon && couponDiscount > 0 && <PriceRow label={`Coupon (${cart.coupon.code})`} value={`−${formatRupees(couponDiscount)}`} />}
         <div className="flex justify-between gap-4 border-t pt-4 text-lg font-bold text-foreground">
           <dt>Total amount</dt>
           <dd>{formatRupees(cart.total)}</dd>
         </div>
       </dl>
 
-      {(cart.delivery > 0 || cart.shippingWaived > 0 || cart.discount > 0) && (
+      {(cart.delivery > 0 || cart.shippingWaived > 0 || saved > 0) && (
         <div className="mt-4 space-y-1 rounded-xl bg-primary/10 px-4 py-3 text-sm text-foreground">
           {cart.shippingWaived > 0 && <p>Shipping is free on your first order.</p>}
           {cart.delivery > 0 && <p>Each product&apos;s shipping fee is counted once, however many you buy.</p>}
-          {cart.discount > 0 && <p>You save {formatRupees(cart.discount)} on this order.</p>}
+          {saved > 0 && <p>You save {formatRupees(saved)} on this order.</p>}
         </div>
       )}
 
@@ -116,8 +126,11 @@ function CartUnavailable() {
 
 async function CartContents() {
   let cart: Cart;
+  let offers: CouponOffer[];
   try {
     cart = await getCart();
+    // Only a cart with something to buy offers coupons, so an empty one costs no lookup
+    offers = cart.items.length > 0 ? await getCouponOffers() : [];
   } catch (error) {
     if (isDatabaseUnavailable(error)) return <CartUnavailable />;
     throw error;
@@ -135,7 +148,10 @@ async function CartContents() {
                   <CartItem
                     item={item}
                     alsoInCart={cart.items
-                      .filter((other) => other.productId === item.productId && other.size !== item.size)
+                      .filter(
+                        (other) =>
+                          other.productId === item.productId && other.size !== item.size && other.design?.id === item.design?.id,
+                      )
                       .map((other) => ({ size: other.size, quantity: other.quantity }))}
                   />
                 </li>
@@ -161,7 +177,7 @@ async function CartContents() {
             </p>
             <ul className="mt-3 space-y-3">
               {cart.unavailable.map((item) => (
-                <li key={`${item.productId}:${item.size}`}>
+                <li key={cartItemKey(item)}>
                   <UnavailableCartItem item={item} />
                 </li>
               ))}
@@ -170,7 +186,7 @@ async function CartContents() {
         )}
       </div>
 
-      {cart.items.length > 0 && <PriceSummary cart={cart} />}
+      {cart.items.length > 0 && <PriceSummary cart={cart} offers={offers} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { emailCancellationLater } from "@/app/lib/order-emails";
 import { canChangeAddress, cancellationFor, isCancelReason, type CancelReason, type PlacedStatus } from "@/app/lib/order-rules";
 import { PLACED } from "@/app/lib/orders";
 import { getShopSettings } from "@/app/lib/shop-settings";
+import { giveBackOrderStock, showStockNow } from "@/app/lib/stock-moves";
 import { OrderModel, type Order } from "@/app/models/order";
 import { UserModel } from "@/app/models/user";
 
@@ -54,6 +55,8 @@ export async function cancelOrder(user: AccountUser, number: string, { expectedC
     { $set: { status: "cancelled", cancellation, ...(refund ? { refund } : {}) } },
   );
   if (saved.modifiedCount === 0) return problem(409, "status-changed", "This order changed just now. Check it and try again.");
+  // What it took from the stock goes back
+  showStockNow(await giveBackOrderStock(order._id));
   await emailCancellationLater({ order, cancellation, refund: refund ?? null, customer: { name: user.name, email: user.email } });
   return { result: "done", value: { charge: rule.charge, refund: refundAmount } } as const;
 }

@@ -2,17 +2,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
+import DesignSummary from "@/app/components/design-summary";
 import { formatPhone, Loading, PageHeading, Skeleton } from "@/app/(shop)/account/account-ui";
 import { OrderSteps } from "@/app/(shop)/account/orders/[number]/order-status";
 import { itemCount, OrderItemPhoto, OrderStatusBadge } from "@/app/(shop)/account/orders/order-ui";
+import ShipmentDetails from "@/app/(shop)/account/orders/shipment-details";
 import { loadAdmin } from "@/app/lib/admin";
 import { findAdminOrder, type AdminOrderView } from "@/app/lib/admin-orders";
-import { formatRupees } from "@/app/lib/cart-rules";
+import { cartItemKey, formatRupees } from "@/app/lib/cart-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { isOrderNumber, isOrderStep, PAYMENT_METHOD_NAMES, REQUEST_KIND_NAMES, REQUEST_REASONS } from "@/app/lib/order-rules";
 import { productPath } from "@/app/lib/product-view";
 import { AdminUnavailable, BackLink, formatDateTime } from "../../admin-ui";
-import { MarkRefunded, ShopCancel, StatusControl } from "./order-actions";
+import { MarkRefunded, ShipmentEditor, ShopCancel, StatusControl } from "./order-actions";
 
 export const metadata: Metadata = { title: "Order" };
 
@@ -38,7 +40,7 @@ function Items({ order }: { order: AdminOrderView }) {
       </h2>
       <ul className="mt-4 divide-y">
         {order.items.map((item) => (
-          <li key={`${item.productId}:${item.size}`} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+          <li key={cartItemKey({ productId: item.productId, size: item.size, design: item.design })} className="flex gap-4 py-4 first:pt-0 last:pb-0">
             <OrderItemPhoto image={item.image} className="w-16" />
             <div className="min-w-0 flex-1">
               <Link href={productPath(item.slug)} className="font-bold hover:underline">
@@ -52,6 +54,7 @@ function Items({ order }: { order: AdminOrderView }) {
                 <span className="text-muted-foreground"> ({formatRupees(item.price)} each)</span>
                 {item.shippingFee > 0 && <span className="text-muted-foreground"> · {formatRupees(item.shippingFee)} shipping</span>}
               </p>
+              {item.design && <DesignSummary design={item.design} forShop />}
               {item.request && (
                 <div className="mt-3 rounded-xl bg-primary/10 px-4 py-3 text-sm">
                   <p className="font-bold text-brand">
@@ -90,7 +93,12 @@ function Status({ order }: { order: AdminOrderView }) {
         )}
       </div>
       <OrderSteps order={order} />
-      {step && <StatusControl key={step} number={order.number} status={step} />}
+      {step ? (
+        <ShipmentEditor key={`shipment-${step}`} number={order.number} status={step} shipment={order.shipment} />
+      ) : (
+        order.shipment && <ShipmentDetails shipment={order.shipment} className="mt-5" />
+      )}
+      {step && <StatusControl key={step} number={order.number} status={step} shipment={order.shipment} />}
     </section>
   );
 }
@@ -157,6 +165,12 @@ function Details({ order }: { order: AdminOrderView }) {
           {order.discount > 0 && <Row label="Discount">−{formatRupees(order.discount)}</Row>}
           <Row label="Shipping">{order.delivery === 0 ? "Free" : formatRupees(order.delivery)}</Row>
           {order.shippingWaived > 0 && <Row label="Waived (first order)">{formatRupees(order.shippingWaived)}</Row>}
+          {order.coupon && (
+            <Row label={`Coupon ${order.coupon.code}`}>
+              −{formatRupees(order.coupon.discount)}
+              <span className="block text-muted-foreground">{order.coupon.summary}</span>
+            </Row>
+          )}
           <div className="flex justify-between gap-4 border-t pt-3 text-base font-bold">
             <dt>Total</dt>
             <dd>{formatRupees(order.total)}</dd>

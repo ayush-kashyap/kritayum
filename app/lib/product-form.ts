@@ -1,6 +1,7 @@
 // The admin panel's product form rules, shared by the form in the browser and the API that saves it.
 // Holds nothing private.
 
+import type { CustomisationSettings } from "./custom-print";
 import type { ProductSpecs } from "./product-specs";
 import { fromPhotoOrigin, R2_PUBLIC_URL, type ReturnPolicy } from "./product-view";
 import type { SizeChart } from "./size-chart";
@@ -69,6 +70,11 @@ export type AdminProduct = ProductSpecs & {
   packOf: number | null;
   // A row for each of its sizes; null when it has none
   sizeChart: SizeChart | null;
+  // Whether its stock is counted, and the pieces left of each of its sizes (0 when none was given)
+  trackStock: boolean;
+  stock: Record<string, number>;
+  // Whether customers can print their own design on it, where, and for how much
+  customisation: CustomisationSettings;
   visible: boolean;
   createdAt: string;
   updatedAt: string;

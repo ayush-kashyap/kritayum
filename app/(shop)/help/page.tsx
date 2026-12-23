@@ -1,18 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronDown, Mail } from "lucide-react";
+import { ChevronDown, ChevronRight, Mail } from "lucide-react";
 import type { ReactNode } from "react";
-import { ORDERS_EMAIL, SUPPORT_EMAIL } from "@/app/lib/site";
+import { CONTACTS } from "@/app/lib/site";
+import { POLICY_PAGES } from "../policies/policy-links";
 
 export const metadata: Metadata = {
   title: "Help center | Kritayum",
   description: "Answers about signing in to Kritayum, managing your account, saving delivery addresses and your privacy.",
 };
-
-const CONTACTS = [
-  { label: "Orders and deliveries", email: ORDERS_EMAIL },
-  { label: "Your account and everything else", email: SUPPORT_EMAIL },
-];
 
 const linkClass = "font-bold text-brand underline underline-offset-4 hover:opacity-80";
 
@@ -175,6 +171,25 @@ export default function HelpCenterPage() {
           </section>
         ))}
       </div>
+
+      <section aria-labelledby="policies-title" className="mt-12">
+        <h2 id="policies-title" className="text-2xl font-bold text-brand">
+          Shipping, returns and our policies
+        </h2>
+        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {POLICY_PAGES.filter((page) => page.href !== "/policies/contact").map(({ href, title, icon: Icon }) => (
+            <li key={href}>
+              <Link href={href} className="group flex items-center gap-3 rounded-2xl border bg-card px-4 py-3.5 font-bold hover:border-primary hover:text-brand">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-brand">
+                  <Icon className="size-4.5" aria-hidden="true" />
+                </span>
+                <span className="flex-1">{title}</span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <section aria-labelledby="contact-title" className="mt-12 rounded-2xl bg-primary p-6 text-primary-foreground sm:p-8">
         <div className="flex items-center gap-4">

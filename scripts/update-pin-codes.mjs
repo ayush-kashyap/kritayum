@@ -1,7 +1,7 @@
 // Downloads India Post's list of post offices (the All India Pincode Directory on data.gov.in)
 // and saves what the address form's PIN code search needs to data/pin-codes.json.gz.
 //
-//   pnpm pin-codes:update
+//   npm run pin-codes:update
 //
 // Needs DATA_GOV_IN_API_KEY in .env.local (a free key from data.gov.in). India Post updates the
 // list every month; new PIN codes are rare, so running this every few months is plenty.

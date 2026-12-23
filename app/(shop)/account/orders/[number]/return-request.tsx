@@ -165,6 +165,7 @@ function RequestDialog({ orderNumber, item, kinds, onClose, onSent }: {
     const { status, data } = await sendJson<{ request: OrderRequestView }>(`/api/orders/${orderNumber}/requests`, "POST", {
       productId: item.productId,
       size: item.size,
+      design: item.design?.id ?? null,
       kind,
       quantity,
       reason,
@@ -210,7 +211,7 @@ function RequestDialog({ orderNumber, item, kinds, onClose, onSent }: {
           <div className="rounded-xl bg-card p-4">
             <p className="font-bold wrap-break-word">{item.name}</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              {[item.colour, `Size ${item.size}`, `Qty ${item.quantity}`].filter(Boolean).join(" · ")}
+              {[item.colour, `Size ${item.size}`, `Qty ${item.quantity}`, item.design && "Printed with your design"].filter(Boolean).join(" · ")}
             </p>
             {policy && (
               <p className="mt-2 text-sm text-foreground/80">

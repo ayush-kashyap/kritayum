@@ -109,7 +109,7 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/v1/admin/
             name="q"
             type="search"
             defaultValue={params.search}
-            placeholder="Order number, name, mobile or email"
+            placeholder="Order number, name, mobile, email, coupon or tracking number"
             className="h-11 min-w-0 flex-1 rounded-xl border border-primary/50 bg-transparent px-4 text-base placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/60 focus:outline-none"
           />
           <button type="submit" className={`${secondaryButtonClass} h-11 px-4`}>

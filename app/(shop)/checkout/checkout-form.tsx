@@ -4,12 +4,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Banknote, CreditCard, Plus, Shirt } from "lucide-react";
+import { Banknote, CreditCard, Palette, Plus, Shirt } from "lucide-react";
 import { primaryButtonClass, textButtonClass } from "@/app/components/forms/styles";
 import ShippingFee from "@/app/components/shipping-fee";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
 import type { Cart } from "@/app/lib/cart";
-import { formatRupees } from "@/app/lib/cart-rules";
+import { cartItemKey, formatRupees } from "@/app/lib/cart-rules";
+import { printPlaces } from "@/app/lib/custom-print";
 import type { PaymentMethod } from "@/app/lib/order-rules";
 import { formatPhone } from "../account/account-ui";
 import { AddressDialog } from "../account/addresses/address-book";
@@ -118,6 +119,8 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
     if (!account.addresses.some((address) => address.id === addressId)) setAddressId(startingAddress(account.addresses));
   }
   const [method, setMethod] = useState<PaymentMethod | null>(null);
+  // Razorpay takes ₹1 or more, so an order a coupon makes free is placed without paying online
+  const canPayOnline = onlinePayments && cart.total >= 1;
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<null | "placing" | "paying" | "confirming">(null);
   const [error, setError] = useState<string | null>(null);
@@ -192,7 +195,7 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
       setError(addresses.length === 0 ? "Add a delivery address first." : "Choose a delivery address.");
       return;
     }
-    if (!method) {
+    if (!method || (method === "online" && !canPayOnline)) {
       setError("Choose how you'd like to pay.");
       document.querySelector<HTMLInputElement>('input[name="payment-method"]:not(:disabled)')?.focus();
       return;
@@ -231,7 +234,7 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
         ? "Waiting for payment…"
         : busy === "confirming"
           ? "Confirming your payment…"
-          : method === "online"
+          : method === "online" && canPayOnline
             ? `Pay ${formatRupees(cart.total)}`
             : "Place order";
 
@@ -316,8 +319,8 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
                     type="radio"
                     name="payment-method"
                     value="online"
-                    checked={method === "online"}
-                    disabled={!onlinePayments}
+                    checked={method === "online" && canPayOnline}
+                    disabled={!canPayOnline}
                     aria-describedby="online-payment-note"
                     onChange={() => choose(() => setMethod("online"))}
                     className={radioClass}
@@ -325,9 +328,11 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
                   <span className="min-w-0 flex-1">
                     <span className="font-bold text-foreground">Pay online</span>
                     <span id="online-payment-note" className="mt-0.5 block text-sm text-muted-foreground">
-                      {onlinePayments
-                        ? "UPI, debit and credit cards, net banking and wallets, through Razorpay."
-                        : "UPI, cards, net banking and wallets. Not available yet."}
+                      {!onlinePayments
+                        ? "UPI, cards, net banking and wallets. Not available yet."
+                        : canPayOnline
+                          ? "UPI, debit and credit cards, net banking and wallets, through Razorpay."
+                          : "There's nothing to pay for this order."}
                     </span>
                   </span>
                   <CreditCard className="mt-0.5 size-6 shrink-0 text-brand" aria-hidden="true" />
@@ -337,7 +342,11 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
           </CheckoutSection>
         </div>
 
-        <section aria-labelledby="summary-heading" className="rounded-2xl border bg-card p-5 sm:p-6 lg:sticky lg:top-below-header">
+        {/* Stays in view beside the form; on a short screen it scrolls by itself, so the button is never out of reach */}
+        <section
+          aria-labelledby="summary-heading"
+          className="rounded-2xl border bg-card p-5 sm:p-6 lg:sticky lg:top-below-header lg:max-h-[calc(100dvh-var(--header-height,0px)-3rem)] lg:overflow-y-auto lg:overscroll-contain"
+        >
           <div className="flex items-baseline justify-between gap-4">
             <h2 id="summary-heading" className="text-lg font-bold text-brand">
               Order summary{" "}
@@ -352,7 +361,7 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
 
           <ul className="mt-4 space-y-3">
             {cart.items.map((item) => (
-              <li key={`${item.productId}:${item.size}`} className="flex gap-3">
+              <li key={cartItemKey(item)} className="flex gap-3">
                 <span className="relative aspect-3/4 w-14 shrink-0 self-start overflow-hidden rounded-lg bg-background">
                   {item.image ? (
                     <Image src={item.image} alt="" fill sizes="56px" className="object-cover" />
@@ -365,6 +374,12 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
                   <span className="mt-0.5 block text-muted-foreground">
                     Size {item.size} · Qty {item.quantity}
                   </span>
+                  {item.design && (
+                    <span className="mt-0.5 flex items-center gap-1 text-brand">
+                      <Palette className="size-3.5 shrink-0" aria-hidden="true" />
+                      Your print: {printPlaces(item.design.prints)}
+                    </span>
+                  )}
                 </span>
                 <span className="shrink-0 text-sm font-bold text-foreground">{formatRupees(item.price * item.quantity)}</span>
               </li>
@@ -381,11 +396,22 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
             <PriceRow label="Total MRP" value={formatRupees(cart.totalMrp)} />
             {cart.discount > 0 && <PriceRow label="Discount on MRP" value={`−${formatRupees(cart.discount)}`} />}
             <PriceRow label="Shipping fee" value={<ShippingFee charged={cart.delivery} waived={cart.shippingWaived} />} />
+            {cart.coupon && cart.coupon.discount > 0 && (
+              <PriceRow label={`Coupon (${cart.coupon.code})`} value={`−${formatRupees(cart.coupon.discount)}`} />
+            )}
             <div className="flex justify-between gap-4 border-t pt-4 text-lg font-bold text-foreground">
               <dt>Total amount</dt>
               <dd>{formatRupees(cart.total)}</dd>
             </div>
           </dl>
+          {cart.coupon?.problem && (
+            <p className="mt-3 rounded-xl border border-dashed px-4 py-3 text-sm text-foreground">
+              Coupon {cart.coupon.code} isn&apos;t on this order: {cart.coupon.problem}{" "}
+              <Link href="/cart" className="font-bold text-brand underline underline-offset-4">
+                Change it in your cart
+              </Link>
+            </p>
+          )}
 
           {error && (
             <p role="alert" className="mt-4 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -396,6 +422,17 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
           <button type="submit" className={`${primaryButtonClass} mt-5 w-full`} disabled={busy !== null}>
             {buttonLabel}
           </button>
+          <p className="mt-3 text-center text-xs leading-relaxed text-muted-foreground">
+            By placing your order, you agree to our{" "}
+            <Link href="/policies/terms" target="_blank" className="underline underline-offset-2 hover:text-brand">
+              terms of use
+            </Link>{" "}
+            and{" "}
+            <Link href="/policies/returns" target="_blank" className="underline underline-offset-2 hover:text-brand">
+              returns policy
+            </Link>
+            .
+          </p>
         </section>
       </form>
 

@@ -1,9 +1,11 @@
 import "server-only";
 import { deleteModel, Schema, model, models, type InferSchemaType } from "mongoose";
 import { CATEGORY_SLUG } from "@/app/lib/category-tree";
+import { MAX_PRINT_PRICE, PRINT_AREAS, PRINT_NOTE_MAX } from "@/app/lib/custom-print";
 import { MAX_RETURN_DAYS, MAX_SHIPPING_FEE, TEXT_LIMITS } from "@/app/lib/product-form";
 import { MAX_PACK_OF, SPECS, type SpecField } from "@/app/lib/product-specs";
 import { RETURN_POLICIES } from "@/app/lib/product-view";
+import { MAX_STOCK } from "@/app/lib/stock";
 import {
   MEASURED_ON,
   MEASUREMENT_NAME_MAX,
@@ -39,6 +41,35 @@ const sizeChartSchema = new Schema(
       default: undefined,
     },
     note: { type: String, trim: true, maxlength: SIZE_CHART_NOTE_MAX },
+  },
+  { _id: false },
+);
+
+// Where customers can print their own design on it, and what each place costs (see custom-print.ts)
+const customisationSchema = new Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    areas: {
+      type: [
+        new Schema(
+          {
+            area: { type: String, enum: PRINT_AREAS, required: true },
+            price: {
+              type: Number,
+              required: [true, "Enter what printing here costs"],
+              min: [0, "A printing price can't be below ₹0"],
+              max: [MAX_PRINT_PRICE, `Keep each printing price to ₹${MAX_PRINT_PRICE.toLocaleString("en-IN")} or less`],
+              validate: wholeRupees,
+            },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
+    required: { type: Boolean, default: false },
+    noReturns: { type: Boolean, default: true },
+    note: { type: String, trim: true, maxlength: [PRINT_NOTE_MAX, `Keep the note to customers to ${PRINT_NOTE_MAX} characters`] },
   },
   { _id: false },
 );
@@ -177,6 +208,43 @@ const productSchema = new Schema(
       type: String,
       trim: true,
       maxlength: [TEXT_LIMITS.returnNote, `Keep the conditions to ${TEXT_LIMITS.returnNote} characters`],
+    },
+    // Whether its pieces are counted. When they are, a size with none left can't be bought; orders
+    // take from it when placed (or paid for online) and give back when cancelled (see app/lib/stock-moves.ts).
+    trackStock: { type: Boolean, default: false },
+    // Pieces left of each size. Kept while counting is off, ready for turning it on again.
+    stock: {
+      type: [
+        new Schema(
+          {
+            size: { type: String, required: true, trim: true, maxlength: 30 },
+            quantity: {
+              type: Number,
+              required: true,
+              max: [MAX_STOCK, `Keep each size's stock to ${MAX_STOCK.toLocaleString("en-IN")} or fewer`],
+              validate: { validator: (count: number) => Number.isInteger(count), message: "Enter whole pieces" },
+            },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+      validate: {
+        validator: (rows: { size: string }[]) => new Set(rows.map(({ size }) => size)).size === rows.length,
+        message: "Give each size's stock once",
+      },
+    },
+    // Whether customers can print their own design on it. Left out when it was never turned on.
+    customisation: {
+      type: customisationSchema,
+      default: undefined,
+      validate: {
+        validator: (value: { enabled?: boolean; areas?: { area: string }[] } | null) => {
+          const areas = value?.areas ?? [];
+          return new Set(areas.map(({ area }) => area)).size === areas.length && (!value?.enabled || areas.length > 0);
+        },
+        message: "Choose at least one place customers can print on, each once",
+      },
     },
     // Hidden products can't be added to carts, and carts show them as no longer available
     visible: { type: Boolean, default: true },

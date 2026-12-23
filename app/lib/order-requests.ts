@@ -17,6 +17,7 @@ import {
 } from "@/app/lib/order-rules";
 import {
   currentProductsFor,
+  itemDesignId,
   itemReturns,
   replacementSizes,
   requestFor,
@@ -34,6 +35,8 @@ import { OrderModel, type Order } from "@/app/models/order";
 export type RequestInput = {
   productId: string;
   size: string;
+  // For a custom print, its design's id; null for a plain piece
+  design: string | null;
   kind: RequestKind;
   quantity: number;
   reason: RequestReason;
@@ -57,8 +60,14 @@ const problem = (status: number, reason: string, error: string, fields?: Record<
 // The request a form sent, checked for shape. Whether the order allows it is checked by requestReturn.
 export function readRequestInput(body: Record<string, unknown>): { input: RequestInput } | { fields: Record<string, string> } {
   const fields: Record<string, string> = {};
-  const { productId, size, kind, quantity, reason, details, newSize } = body;
-  if (typeof productId !== "string" || !OBJECT_ID.test(productId) || typeof size !== "string" || !size) {
+  const { productId, size, design, kind, quantity, reason, details, newSize } = body;
+  if (
+    typeof productId !== "string" ||
+    !OBJECT_ID.test(productId) ||
+    typeof size !== "string" ||
+    !size ||
+    (design != null && (typeof design !== "string" || !OBJECT_ID.test(design)))
+  ) {
     fields.item = "Choose the item to send back";
   }
   if (!isRequestKind(kind)) fields.kind = "Choose a return or a replacement";
@@ -74,6 +83,7 @@ export function readRequestInput(body: Record<string, unknown>): { input: Reques
     input: {
       productId: productId as string,
       size: size as string,
+      design: (design as string | null | undefined) ?? null,
       kind: kind as RequestKind,
       quantity: quantity as number,
       reason: reason as RequestReason,
@@ -86,7 +96,7 @@ export function readRequestInput(body: Record<string, unknown>): { input: Reques
 type OrderRecord = Order & { _id: Types.ObjectId; createdAt: Date };
 
 // Records a customer's return or replacement request for an item of one of their placed orders,
-// and emails it to them and to the orders inbox
+// and emails it to them and to support
 export async function requestReturn(user: AccountUser, number: string, input: RequestInput): Promise<RequestResult> {
   await requireDatabase();
   const order = await OrderModel.findOne({ user: user._id, number, status: { $ne: "awaiting-payment" } }).lean<OrderRecord>();
@@ -94,7 +104,9 @@ export async function requestReturn(user: AccountUser, number: string, input: Re
   if (order.status !== "delivered") {
     return problem(409, "not-delivered", "You can ask for a return or replacement once the order is delivered.");
   }
-  const item = (order.items as OrderItemRow[]).find((bought) => String(bought.product) === input.productId && bought.size === input.size);
+  const item = (order.items as OrderItemRow[]).find(
+    (bought) => String(bought.product) === input.productId && bought.size === input.size && itemDesignId(bought) === input.design,
+  );
   if (!item) return problem(404, "item-not-found", "That item isn't in this order.");
   const requests = order.requests as OrderRequestRow[] | undefined;
   if (requestFor(requests, item)) return problem(409, "already-requested", "You've already asked to send this item back.");
@@ -119,9 +131,11 @@ export async function requestReturn(user: AccountUser, number: string, input: Re
   }
   if (Object.keys(fields).length > 0) return problem(400, "invalid-details", "Check the highlighted details.", fields);
 
+  const designId = (item.design?.designId as Types.ObjectId | undefined) ?? null;
   const request = {
     product: item.product as Types.ObjectId,
     size: item.size,
+    design: designId ?? undefined,
     kind: input.kind,
     quantity: input.quantity,
     reason: input.reason,
@@ -132,7 +146,7 @@ export async function requestReturn(user: AccountUser, number: string, input: Re
   };
   // Only if no request for this item came in at the same moment
   const saved = await OrderModel.updateOne(
-    { _id: order._id, status: "delivered", requests: { $not: { $elemMatch: { product: item.product, size: item.size } } } },
+    { _id: order._id, status: "delivered", requests: { $not: { $elemMatch: { product: item.product, size: item.size, design: designId } } } },
     { $push: { requests: request } },
   );
   if (saved.modifiedCount === 0) return problem(409, "already-requested", "You've already asked to send this item back.");

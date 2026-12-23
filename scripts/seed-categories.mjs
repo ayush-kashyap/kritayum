@@ -1,8 +1,8 @@
 // Copies the built-in menu (app/lib/default-categories.ts) into MongoDB's categories collection,
 // so the menu can be changed there from then on.
 //
-//   pnpm categories:seed             Only fills an empty collection; nothing saved is changed.
-//   pnpm categories:seed --replace   Deletes the saved categories first, then copies the built-in menu.
+//   npm run categories:seed          Only fills an empty collection; nothing saved is changed.
+//   npm run categories:seed -- --replace Deletes the saved categories first, then copies the built-in menu.
 //
 // The site shows the saved categories within 5 minutes.
 import mongoose from "mongoose";
@@ -30,7 +30,7 @@ try {
   if (saved > 0 && !replace) {
     console.log(
       `${host} already has ${saved} categories, so nothing was changed.\n` +
-        "To delete them and start again from the built-in menu, run: pnpm categories:seed --replace",
+        "To delete them and start again from the built-in menu, run: npm run categories:seed -- --replace",
     );
     process.exitCode = 0;
   } else {

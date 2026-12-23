@@ -1,4 +1,5 @@
 import { withAdmin } from "@/app/lib/admin";
+import { searchProductChoices } from "@/app/lib/admin-coupons";
 import { readProductInput, saveProduct } from "@/app/lib/admin-products";
 import { getCategoryTree } from "@/app/lib/categories";
 import { readJsonBody } from "@/app/lib/http";
@@ -12,4 +13,11 @@ export async function POST(request: Request) {
   return withAdmin(async () =>
     saveProduct(new ProductModel(), readProductInput(body, await getCategoryTree(), { creating: true }), 201),
   );
+}
+
+// Finds products by name, slug or colour: ?q=words. Answers { products }, newest first, at most 12,
+// hidden ones too. The coupon form picks products with it. Admins only.
+export async function GET(request: Request) {
+  const search = (new URL(request.url).searchParams.get("q") ?? "").slice(0, 100);
+  return withAdmin(async () => Response.json({ products: await searchProductChoices(search) }));
 }

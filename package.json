@@ -11,10 +11,11 @@
     "categories:seed": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-categories.mjs"
   },
   "dependencies": {
+    "@vercel/functions": "^4.0.7",
     "aws4fetch": "^1.0.20",
     "lucide-react": "^1.58.0",
     "mongoose": "^9.13.4",
-    "next": "16.5.1",
+    "next": "^16.5.2",
     "nodemailer": "^10.6.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"

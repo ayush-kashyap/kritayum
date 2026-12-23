@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, ShoppingBag } from "lucide-react";
+import { ChevronLeft, PackageX, ShoppingBag } from "lucide-react";
 import { primaryButtonClass } from "@/app/components/forms/styles";
 import { getCart, type Cart } from "@/app/lib/cart";
 import { isDatabaseUnavailable } from "@/app/lib/db";
@@ -53,6 +53,28 @@ function NothingToBuy() {
   );
 }
 
+// Fewer of something are left than the cart has: the cart is where to change it
+function TooFewLeft({ items }: { items: Cart["items"] }) {
+  return (
+    <div className="mt-6 flex flex-col items-center rounded-2xl border bg-card px-6 py-14 text-center">
+      <span className="flex size-20 items-center justify-center rounded-full bg-primary/10 text-brand">
+        <PackageX className="size-9" aria-hidden="true" />
+      </span>
+      <h2 className="mt-5 text-2xl font-bold text-brand">Some sizes are running out</h2>
+      <ul className="mt-3 max-w-md space-y-1 text-muted-foreground">
+        {items.map((item) => (
+          <li key={`${item.productId}:${item.size}`}>
+            <span className="font-bold text-foreground">{item.name}</span>: {item.stockProblem}
+          </li>
+        ))}
+      </ul>
+      <Link href="/cart" className={`${primaryButtonClass} mt-6`}>
+        Change your cart
+      </Link>
+    </div>
+  );
+}
+
 async function Checkout() {
   const account = await loadAccount(CHECKOUT_PATH);
   if (!account) return <CheckoutUnavailable />;
@@ -64,6 +86,11 @@ async function Checkout() {
     throw error;
   }
   if (cart.items.length === 0) return <NothingToBuy />;
+  // One message for each size, however many of the cart's items are of it
+  const tooMany = cart.items.filter(
+    (item, index) => item.stockProblem && cart.items.findIndex((other) => other.productId === item.productId && other.size === item.size) === index,
+  );
+  if (tooMany.length > 0) return <TooFewLeft items={tooMany} />;
 
   return (
     <CheckoutForm

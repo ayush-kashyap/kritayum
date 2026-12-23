@@ -5,9 +5,17 @@ import { OBJECT_ID } from "@/app/lib/cart-lines";
 import { isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
 import { ProductModel, type Product } from "@/app/models/product";
 import { findCategory, isProductCategory, type MenuCategory } from "./category-tree";
+import {
+  customisationProblem,
+  customisationSettings,
+  isPrintArea,
+  PRINT_AREAS,
+  type CustomisationSettings,
+} from "./custom-print";
 import { MAX_PHOTOS, MAX_SIZES, photoProblem, type AdminProduct } from "./product-form";
 import { SPEC_FIELDS, specsFrom, type SpecField } from "./product-specs";
 import { RETURN_POLICIES, type ReturnPolicy } from "./product-view";
+import { MAX_STOCK } from "./stock";
 import { isSizeSystem, MEASURED_ON, SIZE_UNITS, sizeChartFor, tidyMeasurement, tidySizeLabel, type SizeChart } from "./size-chart";
 import { showProductChangesNow } from "./products";
 
@@ -37,6 +45,9 @@ export function toAdminProduct(row: ProductRow): AdminProduct {
     returnPolicy: (row.returnPolicy as ReturnPolicy | null | undefined) ?? null,
     returnDays: row.returnDays ?? null,
     returnNote: row.returnNote ?? "",
+    trackStock: row.trackStock ?? false,
+    stock: Object.fromEntries(row.sizes.map((size) => [size, row.stock?.find((entry) => entry.size === size)?.quantity ?? 0])),
+    customisation: customisationSettings(row.customisation),
     visible: row.visible,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -63,8 +74,15 @@ type ProductValues = Partial<Record<SpecField, string | null>> & {
   returnNote?: string | null;
   packOf?: number | null;
   sizeChart?: SizeChart | null;
+  customisation?: (Omit<CustomisationSettings, "note"> & { note?: string }) | null;
+  trackStock?: boolean;
   visible?: boolean;
 };
+
+// The stock the form sends for each size: what the form showed when it opened (null for a size it
+// didn't have) and what it says now. Saved as the change, so pieces sold while the form was open
+// aren't lost.
+type StockChanges = Record<string, { from: number | null; to: number }>;
 
 const OPTIONAL_TEXT = ["description", "care", "returnNote", ...SPEC_FIELDS] as const;
 
@@ -115,12 +133,36 @@ function readSizeChart(value: unknown): SizeChart | null {
   };
 }
 
+// How the product can be customised, as the form sends it: { enabled, areas: [{ area, price }],
+// required, noReturns, note }. null when it was never set up, so there's nothing to keep; a message
+// when it's not right.
+function readCustomisationInput(value: unknown): ProductValues["customisation"] | string {
+  const retry = "Fill in the custom print settings again";
+  if (!isRecord(value)) return retry;
+  const { enabled, areas, required, noReturns, note = "" } = value;
+  if (typeof enabled !== "boolean" || typeof required !== "boolean" || typeof noReturns !== "boolean" || typeof note !== "string") return retry;
+  if (!Array.isArray(areas) || areas.length > PRINT_AREAS.length) return retry;
+  const read: CustomisationSettings["areas"] = [];
+  for (const option of areas) {
+    if (!isRecord(option) || !isPrintArea(option.area) || read.some(({ area }) => area === option.area)) return retry;
+    if (typeof option.price !== "number" || !Number.isFinite(option.price)) return "Enter each printing price in whole rupees";
+    read.push({ area: option.area, price: option.price });
+  }
+  read.sort((a, b) => PRINT_AREAS.indexOf(a.area) - PRINT_AREAS.indexOf(b.area));
+  const settings = { enabled, areas: read, required, noReturns, note: note.replace(/\s+/g, " ").trim() };
+  const problem = customisationProblem(settings);
+  if (problem) return problem;
+  if (!enabled && read.length === 0 && !settings.note) return null;
+  return { ...settings, note: settings.note || undefined };
+}
+
 // Reads the product fields in a request, checking their types, and the category against the shop's
 // menu. Fields left out aren't changed, except that a new product needs a category. The product's
 // own rules (required fields, prices, sizes, lengths) are checked when it's saved.
 export function readProductInput(body: Record<string, unknown>, categories: MenuCategory[], { creating }: { creating: boolean }) {
   const values: ProductValues = {};
   const fields: Record<string, string> = {};
+  let stock: StockChanges | undefined;
 
   if ("name" in body) {
     if (typeof body.name === "string") values.name = body.name;
@@ -200,11 +242,41 @@ export function readProductInput(body: Record<string, unknown>, categories: Menu
     if (body.sizeChart !== null && !chart) fields.sizeChart = "Fill in the size chart again";
     else values.sizeChart = chart;
   }
+  if ("trackStock" in body) {
+    if (typeof body.trackStock === "boolean") values.trackStock = body.trackStock;
+    else fields.trackStock = "Choose whether its stock is counted";
+  }
+  if ("stock" in body) {
+    const read = readStockChanges(body.stock);
+    if (typeof read === "string") fields.stock = read;
+    else stock = read;
+  }
+  if ("customisation" in body) {
+    const customisation = body.customisation === null ? null : readCustomisationInput(body.customisation);
+    if (typeof customisation === "string") fields.customisation = customisation;
+    else values.customisation = customisation;
+  }
   if ("visible" in body) {
     if (typeof body.visible === "boolean") values.visible = body.visible;
     else fields.visible = "Choose whether it shows in the shop";
   }
-  return { values, fields };
+  return { values, fields, stock };
+}
+
+// The stock the form sends: { [size]: { from, to } }, or a message when it's not right
+function readStockChanges(value: unknown): StockChanges | string {
+  if (!isRecord(value) || Object.keys(value).length > MAX_SIZES) return "Fill in the stock again";
+  const changes: StockChanges = {};
+  for (const [size, change] of Object.entries(value)) {
+    if (!isRecord(change)) return "Fill in the stock again";
+    const { from, to } = change;
+    if (typeof to !== "number" || !Number.isInteger(to) || to < 0 || to > MAX_STOCK) {
+      return `Enter the pieces left of each size as a whole number, up to ${MAX_STOCK.toLocaleString("en-IN")}`;
+    }
+    if (from !== null && (typeof from !== "number" || !Number.isInteger(from))) return "Fill in the stock again";
+    changes[size.trim()] = { from: from as number | null, to };
+  }
+  return changes;
 }
 
 const SLUG_TAKEN = "Another product already uses this slug. Change it to something else.";
@@ -224,10 +296,34 @@ async function ruleProblems(product: HydratedDocument<Product>) {
 // problems, the product's own rules are checked too, so the form shows every problem at once.
 export async function saveProduct(
   product: HydratedDocument<Product>,
-  { values, fields }: ReturnType<typeof readProductInput>,
+  { values, fields, stock }: ReturnType<typeof readProductInput>,
   status: 200 | 201,
 ) {
   for (const [key, value] of Object.entries(values)) product.set(key, value ?? undefined);
+  // A count for each size the product comes in, and only those: each changed by what the form changed.
+  // When the sizes stay the same, the changes are made after saving, each in one atomic update, so an
+  // order taking a piece at the same moment isn't undone.
+  const stockMoves: { size: string; set?: number; add?: number }[] = [];
+  if (stock !== undefined || values.sizes !== undefined || (values.trackStock && !product.stock)) {
+    const rows = (product.toObject().stock ?? []) as { size: string; quantity: number }[];
+    if (product.stock && JSON.stringify(rows.map((row) => row.size)) === JSON.stringify([...product.sizes])) {
+      for (const size of product.sizes) {
+        const change = stock?.[size];
+        if (!change) continue;
+        if (change.from === null) stockMoves.push({ size, set: change.to });
+        else if (change.to !== change.from) stockMoves.push({ size, add: change.to - change.from });
+      }
+    } else {
+      product.set(
+        "stock",
+        product.sizes.map((size) => {
+          const now = rows.find((row) => row.size === size)?.quantity ?? 0;
+          const change = stock?.[size];
+          return { size, quantity: !change ? now : change.from === null ? change.to : now + change.to - change.from };
+        }),
+      );
+    }
+  }
   // The size chart keeps a row for each size the product comes in, and only those
   if (product.sizeChart && (values.sizeChart !== undefined || values.sizes !== undefined)) {
     const chart = product.toObject().sizeChart as SizeChart;
@@ -251,8 +347,21 @@ export async function saveProduct(
     if (isDuplicateKeyError(error)) return fieldErrorsResponse({ slug: SLUG_TAKEN });
     throw error;
   }
+  if (stockMoves.length === 0) {
+    showProductChangesNow();
+    return Response.json({ product: toAdminProduct(product.toObject()) }, { status });
+  }
+  for (const { size, set, add } of stockMoves) {
+    await ProductModel.updateOne(
+      { _id: product._id, "stock.size": size },
+      set === undefined ? { $inc: { "stock.$.quantity": add } } : { $set: { "stock.$.quantity": set } },
+    );
+  }
+  // Kept within the rule for each size's count
+  await ProductModel.updateOne({ _id: product._id }, { $min: { "stock.$[].quantity": MAX_STOCK } });
   showProductChangesNow();
-  return Response.json({ product: toAdminProduct(product.toObject()) }, { status });
+  const saved = await ProductModel.findById(product._id).lean();
+  return Response.json({ product: toAdminProduct(saved ?? product.toObject()) }, { status });
 }
 
 export function productNotFoundResponse() {

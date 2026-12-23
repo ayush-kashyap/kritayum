@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ShoppingBag, X } from "lucide-react";
+import { ChevronDown, CircleAlert, ShoppingBag, X } from "lucide-react";
 import {
   createContext,
   startTransition,
@@ -18,9 +18,11 @@ import {
   type ReactNode,
 } from "react";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
+import DesignSummary from "@/app/components/design-summary";
 import QuantityStepper from "@/app/components/forms/quantity-stepper";
 import { cartItemKey, formatRupees, MAX_QUANTITY, type CartItemView, type UnavailableItemView } from "@/app/lib/cart-rules";
 import { productPath } from "@/app/lib/product-view";
+import { stockNote } from "@/app/lib/stock";
 
 const CART_ITEMS_API = "/api/cart/items";
 
@@ -65,7 +67,7 @@ export function CartChangesProvider({ children }: { children: ReactNode }) {
 
 // Sends a change to an item, then brings the page (and the header's count) up to date.
 // pending lasts until the page has caught up, so the change never seems to undo itself.
-function useCartChange(item: { productId: string; size: string }) {
+function useCartChange(item: { productId: string; size: string; design: string | null }) {
   const router = useRouter();
   const [pending, startChange] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +80,12 @@ function useCartChange(item: { productId: string; size: string }) {
     changes?.announce(null);
     startChange(async () => {
       showChange();
-      const { status, data } = await sendJson(CART_ITEMS_API, method, { productId: item.productId, size: item.size, ...change });
+      const { status, data } = await sendJson(CART_ITEMS_API, method, {
+        productId: item.productId,
+        size: item.size,
+        design: item.design,
+        ...change,
+      });
       if (status === 200) {
         // The removed item's button goes with it: the heading keeps the keyboard's place on the page
         if (method === "DELETE") document.getElementById("cart-heading")?.focus();
@@ -106,11 +113,12 @@ function ItemError({ error }: { error: string | null }) {
 }
 
 // An item in the cart: its photo, name, size, quantity and price, with ways to change them.
-// alsoInCart: the product's other sizes in the cart, which a size change joins.
+// alsoInCart: the product's other sizes in the cart (with the same design, or none), which a size
+// change joins.
 export function CartItem({ item, alsoInCart }: { item: CartItemView; alsoInCart: { size: string; quantity: number }[] }) {
   const nameId = useId();
   const noteId = useId();
-  const { pending, error, send, changes } = useCartChange(item);
+  const { pending, error, send, changes } = useCartChange({ productId: item.productId, size: item.size, design: item.design?.id ?? null });
   const sizeSelect = useRef<HTMLSelectElement>(null);
   const key = cartItemKey(item);
   const note = changes?.change?.key === key ? changes.change.note : null;
@@ -123,7 +131,7 @@ export function CartItem({ item, alsoInCart }: { item: CartItemView; alsoInCart:
   function changeSize(newSize: string) {
     const joins = alsoInCart.find((other) => other.size === newSize);
     const together = joins ? Math.min(joins.quantity + item.quantity, MAX_QUANTITY) : 0;
-    const target = cartItemKey({ productId: item.productId, size: newSize });
+    const target = cartItemKey({ productId: item.productId, size: newSize, design: item.design });
     send(
       "PATCH",
       { newSize },
@@ -180,7 +188,7 @@ export function CartItem({ item, alsoInCart }: { item: CartItemView; alsoInCart:
           <button
             type="button"
             className="-mt-2 -mr-2 flex shrink-0 cursor-pointer rounded-lg p-2 text-muted-foreground hover:bg-primary/5 hover:text-brand focus-visible:outline-2 focus-visible:outline-ring"
-            aria-label={`Remove ${shown.name}, size ${shown.size}, from your cart`}
+            aria-label={`Remove ${shown.name}, size ${shown.size}${shown.design ? ", printed with your design" : ""}, from your cart`}
             onClick={() => send("DELETE", {}, () => showRemoving(true))}
           >
             <X className="size-5" aria-hidden="true" />
@@ -200,11 +208,14 @@ export function CartItem({ item, alsoInCart }: { item: CartItemView; alsoInCart:
                   value={shown.size}
                   onChange={(event) => changeSize(event.target.value)}
                 >
-                  {shown.sizes.map((size) => (
-                    <option key={size} value={size}>
-                      {alsoInCart.some((other) => other.size === size) ? `${size} (in your cart)` : size}
-                    </option>
-                  ))}
+                  {shown.sizes.map((size) => {
+                    const gone = size !== shown.size && shown.soldOutSizes.includes(size);
+                    return (
+                      <option key={size} value={size} disabled={gone}>
+                        {gone ? `${size} (sold out)` : alsoInCart.some((other) => other.size === size) ? `${size} (in your cart)` : size}
+                      </option>
+                    );
+                  })}
                 </select>
                 <ChevronDown
                   className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -224,6 +235,8 @@ export function CartItem({ item, alsoInCart }: { item: CartItemView; alsoInCart:
               size="sm"
               label={`Quantity of ${shown.name}`}
               value={shown.quantity}
+              // Not more than are left; fewer is always fine
+              max={Math.max(shown.quantity, Math.min(MAX_QUANTITY, shown.stockLeft ?? MAX_QUANTITY))}
               // One change at a time: the next press waits until this one is saved
               disabled={pending}
               onChange={(quantity) => send("PATCH", { quantity }, () => showChange({ ...item, quantity }))}
@@ -244,6 +257,19 @@ export function CartItem({ item, alsoInCart }: { item: CartItemView; alsoInCart:
           )}
         </p>
         {shown.quantity > 1 && <p className="text-sm text-muted-foreground">{formatRupees(shown.price)} each</p>}
+        {item.stockProblem ? (
+          <p className="mt-2 flex gap-1.5 text-sm font-bold text-destructive">
+            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            {item.stockProblem}
+          </p>
+        ) : (
+          stockNote(item.stockLeft) && (
+            <p className="mt-1 text-sm font-bold text-amber-700 dark:text-amber-400">
+              {stockNote(item.stockLeft)} in size {item.size}
+            </p>
+          )
+        )}
+        {shown.design && <DesignSummary design={shown.design} />}
         {/* Counted once in the price details, however many are bought (shippingFor in cart-rules.ts) */}
         {shown.shippingFee > 0 && (
           <p className="text-sm text-muted-foreground">{formatRupees(shown.shippingFee)} shipping, once per order</p>
@@ -273,13 +299,17 @@ export function UnavailableCartItem({ item }: { item: UnavailableItemView }) {
     >
       <div className="min-w-0">
         <p className="font-bold wrap-break-word text-muted-foreground">{name}</p>
-        <p className="text-sm text-muted-foreground">Size {item.size}</p>
+        <p className="text-sm text-muted-foreground">
+          Size {item.size}
+          {item.design && " · Printed with your design"}
+        </p>
+        {item.reason && <p className="text-sm text-muted-foreground">{item.reason}</p>}
         <ItemError error={error} />
       </div>
       <button
         type="button"
         className="cursor-pointer rounded-lg border border-primary/50 px-3 py-1.5 text-sm font-bold text-brand hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        aria-label={`Remove ${name}, size ${item.size}, from your cart`}
+        aria-label={`Remove ${name}, size ${item.size}${item.design ? ", printed with your design" : ""}, from your cart`}
         onClick={() => send("DELETE", {}, () => showRemoving(true))}
       >
         {removing ? "Removing…" : "Remove"}

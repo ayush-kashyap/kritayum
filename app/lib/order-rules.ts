@@ -1,6 +1,8 @@
 // How orders work, kept in one place. Shared with the browser, so it holds nothing private.
 
+import type { DesignView } from "./custom-print";
 import type { ProductReturns } from "./product-view";
+import type { Shipment } from "./shipment";
 
 // How a customer can pay: cash when the order arrives, or online when placing it (UPI, cards,
 // net banking and wallets, through Razorpay's checkout)
@@ -182,6 +184,8 @@ export type OrderItemView = {
   returnUntil: string | null;
   // What can be asked for now: nothing before delivery or after the window
   requestKinds: RequestKind[];
+  // For a custom print: the customer's design, whose printing is in price and mrp; null for a plain piece
+  design: DesignView | null;
 };
 
 // An order as its page shows it. Prices are in rupees; items' prices are per piece.
@@ -197,6 +201,8 @@ export type OrderView = {
   cancellation: { at: string; by: "customer" | "shop"; reason: string; charge: number } | null;
   // Owed back on a cancelled order paid online
   refund: { amount: number; status: RefundStatus; refundedAt: string | null } | null;
+  // The courier and tracking number, once the shop gives any
+  shipment: Shipment | null;
   paymentMethod: PaymentMethod;
   items: OrderItemView[];
   address: {
@@ -217,6 +223,9 @@ export type OrderView = {
   delivery: number;
   // The shipping fees waived because it was the customer's first order
   shippingWaived: number;
+  // The coupon used, and what it took off; null when none
+  coupon: { code: string; summary: string; discount: number } | null;
+  // subtotal + delivery − the coupon's discount
   total: number;
 };
 

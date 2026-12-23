@@ -23,7 +23,10 @@ import {
   type RequestReason,
   type RequestStatus,
 } from "@/app/lib/order-rules";
-import { readReturns, type ProductReturns } from "@/app/lib/product-view";
+import type { DesignView, PrintArea } from "@/app/lib/custom-print";
+import { R2_PUBLIC_URL, readReturns, type ProductReturns } from "@/app/lib/product-view";
+import { readShipment } from "@/app/lib/shipment";
+import { giveBackStock, showStockNow, stockRecord, takeStock, type StockPiece } from "@/app/lib/stock-moves";
 import {
   createRazorpayOrder,
   isGenuinePayment,
@@ -68,7 +71,22 @@ function brokenIndex(error: unknown) {
   return "checkoutKey" in pattern ? "checkoutKey" : "number";
 }
 
-const boughtItems = (order: OrderDocument) => order.items.map((item) => ({ productId: String(item.product), size: item.size }));
+// The pieces an order bought, for the stock
+const boughtPieces = (order: OrderDocument): StockPiece[] =>
+  order.items.map((item) => ({ productId: String(item.product), size: item.size, quantity: item.quantity }));
+
+const boughtItems = (order: OrderDocument) =>
+  order.items.map((item) => ({ productId: String(item.product), size: item.size, design: item.design ? String(item.design.designId) : null }));
+
+// A cart item's design as the order keeps it, with each image's key in the bucket as well as its address
+function orderDesign(design: DesignView) {
+  return {
+    designId: design.id,
+    prints: design.prints.map((print) => ({ ...print, key: print.url.slice(R2_PUBLIC_URL.length + 1) })),
+    note: design.note || undefined,
+    extra: design.extra,
+  };
+}
 
 // Opens Razorpay's side of an order paid online, unless it already has one
 async function paymentFor(order: OrderDocument): Promise<PlaceOrderResult> {
@@ -124,8 +142,38 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
   if (cart.total !== expectedTotal) {
     return problem(409, "cart-changed", "Your cart changed since this page opened. Check the new total, then place your order.");
   }
+  const tooMany = cart.items.find((item) => item.stockProblem);
+  if (tooMany) return problem(409, "not-enough-stock", `${tooMany.name}: ${tooMany.stockProblem}`);
   if (paymentMethod === "online" && !onlinePaymentsEnabled()) {
     return problem(400, "online-unavailable", "Paying online isn't available. Choose cash on delivery.");
+  }
+  // Razorpay takes ₹1 or more, so an order a coupon makes free has nothing to pay online
+  if (paymentMethod === "online" && cart.total < 1) {
+    return problem(400, "nothing-to-pay", "There's nothing to pay for this order. Choose cash on delivery to place it.");
+  }
+  // The coupon goes on the order only when it takes something off now; one that can't be used is
+  // already left out of the total
+  const coupon = cart.coupon;
+  const usedCoupon =
+    coupon?.id && coupon.kind && !coupon.problem && coupon.discount > 0
+      ? { couponId: coupon.id, code: coupon.code, kind: coupon.kind, summary: coupon.summary, discount: coupon.discount }
+      : undefined;
+
+  // Cash on delivery takes the pieces from the stock now; paying online, once it's paid (markOrderPaid)
+  let taken: StockPiece[] = [];
+  if (paymentMethod === "cod") {
+    const result = await takeStock(cart.items.map((item) => ({ productId: item.productId, size: item.size, quantity: item.quantity })));
+    if ("short" in result) {
+      const name = cart.items.find((item) => item.productId === result.short.productId)?.name ?? "An item";
+      return problem(
+        409,
+        "not-enough-stock",
+        result.short.left === 0
+          ? `${name} just sold out in size ${result.short.size}. Check your cart, then place your order.`
+          : `Only ${result.short.left} of ${name} in size ${result.short.size} ${result.short.left === 1 ? "is" : "are"} left now. Check your cart, then place your order.`,
+      );
+    }
+    taken = result.taken;
   }
 
   const fields = {
@@ -145,6 +193,7 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
       // null, not left out, when the product has no policy: left out means an order from before
       // policies were copied, which goes by the product's policy now
       returns: item.returns,
+      design: item.design ? orderDesign(item.design) : undefined,
     })),
     address: {
       fullName: address.fullName,
@@ -161,29 +210,42 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
     subtotal: cart.subtotal,
     delivery: cart.delivery,
     shippingWaived: cart.shippingWaived > 0 ? cart.shippingWaived : undefined,
+    coupon: usedCoupon,
     total: cart.total,
     status: (paymentMethod === "cod" ? "placed" : "awaiting-payment") as OrderStatus,
     payment: { method: paymentMethod },
+    stockTaken: stockRecord(taken),
   };
 
   let order: OrderDocument | null = null;
-  for (let attempt = 0; attempt < 5 && !order; attempt++) {
-    try {
-      order = await OrderModel.create({ ...fields, number: newOrderNumber() });
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
-      // The same checkout at the same moment, such as a double click: answer with its order
-      if (brokenIndex(error) === "checkoutKey") {
-        const same = await OrderModel.findOne({ user: user._id, checkoutKey });
-        if (same) return answerFor(same);
+  try {
+    for (let attempt = 0; attempt < 5 && !order; attempt++) {
+      try {
+        order = await OrderModel.create({ ...fields, number: newOrderNumber() });
+      } catch (error) {
+        if (!isDuplicateKeyError(error)) throw error;
+        // The same checkout at the same moment, such as a double click: answer with its order, which
+        // took its own pieces
+        if (brokenIndex(error) === "checkoutKey") {
+          const same = await OrderModel.findOne({ user: user._id, checkoutKey });
+          if (same) {
+            await giveBackStock(taken);
+            return answerFor(same);
+          }
+        }
+        // Otherwise the number was taken: another goes
       }
-      // Otherwise the number was taken: another goes
     }
+    if (!order) throw new Error("Couldn't find an unused order number");
+  } catch (error) {
+    // No order, so the pieces go back
+    await giveBackStock(taken);
+    throw error;
   }
-  if (!order) throw new Error("Couldn't find an unused order number");
+  if (taken.length > 0) showStockNow(taken.map((piece) => piece.productId));
 
   if (order.status === "placed") {
-    await removeFromAccountCart(user._id, boughtItems(order));
+    await removeFromAccountCart(user._id, boughtItems(order), order.coupon?.code ?? null);
     await emailOrderPlacedLater(order);
     return { result: "placed", number: order.number };
   }
@@ -193,8 +255,10 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
 // Records the payment for an order paid online, found by Razorpay's order. Called when the checkout
 // window confirms it, when Razorpay's webhook says so, or when the order is checked with Razorpay,
 // so it may come more than once: only the first changes anything. Returns the order, or null when
-// none has this Razorpay order.
-export async function markOrderPaid(razorpayOrderId: string, paymentId: string) {
+// none has this Razorpay order. Paid orders take their pieces from the stock however few are left: it's
+// for the shop to send or refund an order already paid for. showStock: false while a page is being
+// made, where product pages can't be refreshed (they catch up within a minute).
+export async function markOrderPaid(razorpayOrderId: string, paymentId: string, { showStock = true }: { showStock?: boolean } = {}) {
   await requireDatabase();
   const order = await OrderModel.findOneAndUpdate(
     { "payment.razorpayOrderId": razorpayOrderId, status: "awaiting-payment" },
@@ -202,8 +266,15 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string) 
     { returnDocument: "after" },
   );
   if (order) {
+    const { taken } = (await takeStock(boughtPieces(order), { force: true })) as { taken: StockPiece[] };
+    if (taken.length > 0) {
+      // Unless it was cancelled in the meantime, when they go straight back
+      const kept = await OrderModel.updateOne({ _id: order._id, status: { $ne: "cancelled" } }, { $set: { stockTaken: stockRecord(taken) } });
+      if (kept.modifiedCount === 0) await giveBackStock(taken);
+      if (showStock) showStockNow(taken.map((piece) => piece.productId));
+    }
     // Only the first call gets here, so the customer is emailed once
-    await removeFromAccountCart(order.user, boughtItems(order));
+    await removeFromAccountCart(order.user, boughtItems(order), order.coupon?.code ?? null);
     await emailOrderPlacedLater(order);
     return order;
   }
@@ -250,7 +321,7 @@ export async function checkAwaitingPayments(userId: Types.ObjectId | string, num
       const razorpayOrderId = order.payment.razorpayOrderId!;
       try {
         const paymentId = await paidPaymentFor(razorpayOrderId);
-        if (paymentId) await markOrderPaid(razorpayOrderId, paymentId);
+        if (paymentId) await markOrderPaid(razorpayOrderId, paymentId, { showStock: false });
       } catch (error) {
         if (!(error instanceof RazorpayError)) throw error;
         console.error(`Couldn't check the payment for Razorpay order ${razorpayOrderId}:`, error.message);
@@ -272,11 +343,22 @@ export type OrderItemRow = {
   shippingFee?: number | null;
   // Left out on orders placed before policies were copied; null when the product had none
   returns?: { policy: ProductReturns["policy"]; days?: number | null; note?: string | null } | null;
+  // For a custom print
+  design?: OrderDesignRow | null;
+};
+
+export type OrderDesignRow = {
+  designId: unknown;
+  prints: { area: string; key: string; url: string; name: string; width: number; height: number; price: number }[];
+  note?: string | null;
+  extra: number;
 };
 
 export type OrderRequestRow = {
   product: unknown;
   size: string;
+  // For a custom print, its design's id
+  design?: unknown;
   kind: RequestKind;
   quantity: number;
   reason: RequestReason;
@@ -292,9 +374,12 @@ export type OrderRow = Pick<OrderDocument, "number" | "address" | "totalMrp" | "
   payment: { method: PaymentMethod };
   items: OrderItemRow[];
   shippingWaived?: number | null;
+  // Left out when the order used no coupon
+  coupon?: { code: string; summary: string; discount: number } | null;
   tracking?: Partial<Record<(typeof STEP_DATE_FIELDS)[keyof typeof STEP_DATE_FIELDS], Date | null>> | null;
   cancellation?: { at: Date; by: "customer" | "shop"; reason?: string | null; charge: number } | null;
   refund?: { amount: number; status: RefundStatus; refundedAt?: Date | null } | null;
+  shipment?: { courier?: string | null; trackingNumber?: string | null; trackingUrl?: string | null } | null;
   addressChangedAt?: Date | null;
   // Left out on orders placed before requests
   requests?: OrderRequestRow[];
@@ -312,10 +397,14 @@ export const VIEW_FIELDS = {
   subtotal: 1,
   delivery: 1,
   shippingWaived: 1,
+  "coupon.code": 1,
+  "coupon.summary": 1,
+  "coupon.discount": 1,
   total: 1,
   tracking: 1,
   cancellation: 1,
   refund: 1,
+  shipment: 1,
   addressChangedAt: 1,
   requests: 1,
 };
@@ -342,12 +431,29 @@ export function returnDeadline(deliveredAt: Date | null | undefined, returns: Pr
   return new Date(deliveredAt.getTime() + returns.days * DAY_MS);
 }
 
-const sameItem = (a: { product: unknown; size: string }, b: { product: unknown; size: string }) =>
-  String(a.product) === String(b.product) && a.size === b.size;
+// The design's id of an item, or null for a plain piece
+export const itemDesignId = (item: Pick<OrderItemRow, "design">) => (item.design ? String(item.design.designId) : null);
 
-// The request made for an item, if any
-export function requestFor(requests: OrderRequestRow[] | undefined, item: { product: unknown; size: string }) {
-  return requests?.find((request) => sameItem(request, item)) ?? null;
+// The request made for an item, if any: for the same product, size and design
+export function requestFor(requests: OrderRequestRow[] | undefined, item: Pick<OrderItemRow, "product" | "size" | "design">) {
+  const design = itemDesignId(item);
+  return (
+    requests?.find(
+      (request) =>
+        String(request.product) === String(item.product) && request.size === item.size && (request.design ? String(request.design) : null) === design,
+    ) ?? null
+  );
+}
+
+// An item's design as order pages show it
+export function toOrderDesignView(design: OrderDesignRow | null | undefined): DesignView | null {
+  if (!design) return null;
+  return {
+    id: String(design.designId),
+    prints: design.prints.map(({ area, url, name, width, height, price }) => ({ area: area as PrintArea, url, name, width, height, price })),
+    note: design.note ?? "",
+    extra: design.extra,
+  };
 }
 
 function toRequestView(request: OrderRequestRow): OrderRequestView {
@@ -410,6 +516,7 @@ function toItemView(item: OrderItemRow, row: OrderRow, current: CurrentProducts 
     replacementSizes: replacementSizes(item, current),
     returnUntil: until?.toISOString() ?? null,
     requestKinds: until && now <= until && !request ? requestKindsFor(returns) : [],
+    design: toOrderDesignView(item.design),
   };
 }
 
@@ -425,6 +532,7 @@ export function toOrderView(row: OrderRow, current: CurrentProducts | null = nul
       ? { at: row.cancellation.at.toISOString(), by: row.cancellation.by, reason: row.cancellation.reason ?? "", charge: row.cancellation.charge ?? 0 }
       : null,
     refund: row.refund ? { amount: row.refund.amount, status: row.refund.status, refundedAt: row.refund.refundedAt?.toISOString() ?? null } : null,
+    shipment: readShipment(row.shipment),
     paymentMethod: row.payment.method,
     items: row.items.map((item) => toItemView(item, row, current, now)),
     address: {
@@ -443,6 +551,7 @@ export function toOrderView(row: OrderRow, current: CurrentProducts | null = nul
     subtotal: row.subtotal,
     delivery: row.delivery,
     shippingWaived: row.shippingWaived ?? 0,
+    coupon: row.coupon ? { code: row.coupon.code, summary: row.coupon.summary, discount: row.coupon.discount } : null,
     total: row.total,
   };
 }

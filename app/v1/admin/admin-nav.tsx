@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ListTree, Mail, Package, ShoppingBag } from "lucide-react";
+import { LayoutDashboard, ListTree, Mail, Package, Settings, ShoppingBag, TicketPercent } from "lucide-react";
 
 const LINKS = [
   { href: "/v1/admin", title: "Overview", icon: LayoutDashboard },
   { href: "/v1/admin/orders", title: "Orders", icon: ShoppingBag },
   { href: "/v1/admin/products", title: "Products", icon: Package },
+  { href: "/v1/admin/coupons", title: "Coupons", icon: TicketPercent },
   { href: "/v1/admin/menu", title: "Menu", icon: ListTree },
   { href: "/v1/admin/emails", title: "Emails", icon: Mail },
+  { href: "/v1/admin/settings", title: "Settings", icon: Settings },
 ];
 
 const isCurrent = (href: string, pathname: string) =>

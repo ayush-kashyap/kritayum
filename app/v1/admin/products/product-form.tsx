@@ -12,6 +12,7 @@ import {
   ImageUp,
   Images,
   IndianRupee,
+  Palette,
   LoaderCircle,
   Plus,
   RotateCcw,
@@ -35,6 +36,17 @@ import Select from "@/app/components/forms/select";
 import SubmitButton from "@/app/components/forms/submit-button";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
 import { categoryLabel, findCategory, isProductCategory, type MenuCategory } from "@/app/lib/category-tree";
+import PrintAreaIcon from "@/app/components/print-area-icon";
+import { formatRupees } from "@/app/lib/cart-rules";
+import {
+  customisationSettings,
+  MAX_PRINT_PRICE,
+  PRINT_AREA_INFO,
+  PRINT_AREAS,
+  PRINT_NOTE_MAX,
+  type CustomisationSettings,
+  type PrintArea,
+} from "@/app/lib/custom-print";
 import {
   MAX_PHOTO_BYTES,
   MAX_RETURN_DAYS,
@@ -50,6 +62,7 @@ import {
 } from "@/app/lib/product-form";
 import { MAX_PACK_OF, SPEC_FIELDS, SPECS, specsFrom, type ProductSpecs } from "@/app/lib/product-specs";
 import { percentOff, returnSummary, type ReturnPolicy } from "@/app/lib/product-view";
+import { stockNote } from "@/app/lib/stock";
 import DescriptionEditor from "./description-editor";
 import SizeChartEditor, { chartFrom, draftFrom, type SizeChartDraft } from "./size-chart-editor";
 
@@ -63,6 +76,9 @@ type Values = ProductSpecs & {
   mrp: string;
   shippingFee: string;
   sizes: string[];
+  // Whether stock is counted, and each size's pieces left as typed: digits only, empty for 0
+  trackStock: boolean;
+  stock: Record<string, string>;
   // null when it has none
   sizeChart: SizeChartDraft | null;
   images: string[];
@@ -78,8 +94,38 @@ type Values = ProductSpecs & {
   // Days as typed: digits only, empty when not filled in
   returnDays: string;
   returnNote: string;
+  customisation: CustomisationDraft;
   visible: boolean;
 };
+
+// The custom print settings as typed: every place, chosen or not, with its price as digits (empty
+// when not filled in), so unticking a place and ticking it again keeps its price
+type CustomisationDraft = Omit<CustomisationSettings, "areas"> & { areas: Record<PrintArea, { on: boolean; price: string }> };
+
+function customisationDraft(settings: CustomisationSettings): CustomisationDraft {
+  const areas = Object.fromEntries(
+    PRINT_AREAS.map((area) => {
+      const found = settings.areas.find((option) => option.area === area);
+      return [area, { on: Boolean(found), price: found ? String(found.price) : "" }];
+    }),
+  ) as CustomisationDraft["areas"];
+  return { ...settings, areas };
+}
+
+// What the form sends: the places ticked, with their prices. Turned off, a place without a price is
+// left out rather than refused, so it can be saved half set up.
+function customisationBody(draft: CustomisationDraft) {
+  return {
+    enabled: draft.enabled,
+    areas: PRINT_AREAS.filter((area) => draft.areas[area].on && (draft.enabled || draft.areas[area].price !== "")).map((area) => ({
+      area,
+      price: draft.areas[area].price === "" ? null : Number(draft.areas[area].price),
+    })),
+    required: draft.required,
+    noReturns: draft.noReturns,
+    note: draft.note.trim(),
+  };
+}
 
 // In the order they appear, so the first one with a problem gets focus
 const FIELDS = [
@@ -91,6 +137,8 @@ const FIELDS = [
   "mrp",
   "shippingFee",
   "sizes",
+  "trackStock",
+  "stock",
   "sizeChart",
   "images",
   "description",
@@ -101,6 +149,7 @@ const FIELDS = [
   "returnPolicy",
   "returnDays",
   "returnNote",
+  "customisation",
   "visible",
 ] as const;
 type Field = (typeof FIELDS)[number];
@@ -115,6 +164,8 @@ function valuesFrom(product?: AdminProduct): Values {
       mrp: "",
       shippingFee: "",
       sizes: [],
+      trackStock: false,
+      stock: {},
       sizeChart: null,
       images: [],
       category: "",
@@ -126,6 +177,7 @@ function valuesFrom(product?: AdminProduct): Values {
       returnPolicy: "",
       returnDays: "",
       returnNote: "",
+      customisation: customisationDraft(customisationSettings(null)),
       visible: true,
     };
   }
@@ -137,6 +189,8 @@ function valuesFrom(product?: AdminProduct): Values {
     mrp: product.mrp === null ? "" : String(product.mrp),
     shippingFee: product.shippingFee === null ? "" : String(product.shippingFee),
     sizes: product.sizes,
+    trackStock: product.trackStock,
+    stock: Object.fromEntries(Object.entries(product.stock).map(([size, left]) => [size, String(Math.max(0, left))])),
     sizeChart: draftFrom(product.sizeChart),
     images: product.images,
     category: product.category ?? "",
@@ -148,6 +202,7 @@ function valuesFrom(product?: AdminProduct): Values {
     returnPolicy: product.returnPolicy ?? "",
     returnDays: product.returnDays === null ? "" : String(product.returnDays),
     returnNote: product.returnNote,
+    customisation: customisationDraft(product.customisation),
     visible: product.visible,
   };
 }
@@ -265,6 +320,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
   const isNew = !product;
   const [saved, setSaved] = useState(() => valuesFrom(product));
   const [values, setValues] = useState(saved);
+  // The stock as it was when the form opened or was last saved: what's sent is the change from it, so
+  // pieces sold meanwhile aren't lost
+  const [stockFrom, setStockFrom] = useState<Record<string, number>>(() => product?.stock ?? {});
   // A new product's slug follows its name and colour until someone types in it
   const [slugTyped, setSlugTyped] = useState(!isNew);
   const [customSize, setCustomSize] = useState("");
@@ -391,6 +449,15 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
       mrp: values.mrp === "" ? null : Number(values.mrp),
       shippingFee: values.shippingFee === "" ? null : Number(values.shippingFee),
       sizes: values.sizes,
+      trackStock: values.trackStock,
+      // Only while it's counted: turned off, the counts stay as they are
+      ...(values.trackStock
+        ? {
+            stock: Object.fromEntries(
+              values.sizes.map((size) => [size, { from: size in stockFrom ? Math.max(0, stockFrom[size]) : null, to: Number(values.stock[size] || 0) }]),
+            ),
+          }
+        : {}),
       sizeChart: values.sizeChart ? chartFrom(values.sizeChart, values.sizes) : null,
       images: values.images,
       category: values.category || null,
@@ -402,6 +469,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
       returnPolicy: values.returnPolicy || null,
       returnDays: values.returnDays === "" ? null : Number(values.returnDays),
       returnNote: values.returnNote.trim() || null,
+      customisation: customisationBody(values.customisation),
       visible: values.visible,
     };
     const { status, data } = await sendJson<{ product: AdminProduct }>(
@@ -419,6 +487,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
       const next = valuesFrom(data.product);
       setSaved(next);
       setValues(next);
+      setStockFrom(data.product.stock);
       setNotice(next.visible ? "Saved. The shop shows the change now." : "Saved. It's hidden from the shop.");
       setBusy(false);
       // Updates the page's heading, and drops the "Product added" note of a product just added
@@ -430,14 +499,35 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
     setFieldErrors(fields);
     setError(data.fields ? "Check the highlighted details." : (data.error ?? GENERIC_ERROR));
     const firstProblem = FIELDS.find((field) => fields[field]);
-    // For the category, the first of its lists still to choose from
+    // For the category, the first of its lists still to choose from; for custom print, a price still to fill in
+    const unpriced = PRINT_AREAS.find((area) => values.customisation.areas[area].on && values.customisation.areas[area].price === "");
     const focusId =
       firstProblem === "category"
         ? (categoryLevels(categories, values.category).levels.find((level) => level.value === "" && level.options.length > 0)?.id ??
           "product-category")
-        : firstProblem && `product-${firstProblem}`;
+        : firstProblem === "customisation" && values.customisation.enabled && unpriced
+          ? `product-print-${unpriced}`
+          : firstProblem && `product-${firstProblem}`;
     if (focusId) document.getElementById(focusId)?.focus();
   }
+
+  const custom = values.customisation;
+  function updateCustom(patch: Partial<CustomisationDraft>) {
+    update({ customisation: { ...values.customisation, ...patch } }, "customisation");
+  }
+  function updateArea(area: PrintArea, patch: Partial<CustomisationDraft["areas"][PrintArea]>) {
+    updateCustom({ areas: { ...values.customisation.areas, [area]: { ...values.customisation.areas[area], ...patch } } });
+  }
+  // What the product page will offer, once every place chosen has a price
+  const chosenAreas = PRINT_AREAS.filter((area) => custom.areas[area].on);
+  const printPreview =
+    chosenAreas.length === 0
+      ? "Choose at least one place customers can print on."
+      : chosenAreas.some((area) => custom.areas[area].price === "")
+        ? "Enter a price for each place chosen to see what customers are offered."
+        : `Customers can print on: ${chosenAreas
+            .map((area) => `${PRINT_AREA_INFO[area].label} (${Number(custom.areas[area].price) > 0 ? `+${formatRupees(Number(custom.areas[area].price))}` : "free"})`)
+            .join(", ")}.${custom.required ? " It's only sold printed." : ""}`;
 
   const describe = (field: Field, hintId?: string) =>
     [fieldErrors[field] ? `product-${field}-error` : null, hintId].filter(Boolean).join(" ") || undefined;
@@ -693,6 +783,73 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
             {values.sizes.length > 0 ? `Customers choose from: ${values.sizes.join(", ")}` : "No sizes chosen yet."}
           </p>
           {errorFor("sizes")}
+
+          <div className="mt-6 border-t pt-5">
+            <div className="flex items-start gap-3">
+              <input
+                id="product-trackStock"
+                type="checkbox"
+                className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
+                checked={values.trackStock}
+                aria-describedby="product-trackStock-hint"
+                onChange={(event) => update({ trackStock: event.target.checked }, "trackStock")}
+              />
+              <div>
+                <label htmlFor="product-trackStock" className="cursor-pointer font-bold">
+                  Count stock for each size
+                </label>
+                <p id="product-trackStock-hint" className={`${hintClass} mt-1`}>
+                  A size with none left shows as sold out and can&apos;t be bought. Orders take from it when they&apos;re placed (or paid
+                  for online), and cancelled orders give it back. Off, every size can always be bought.
+                </p>
+              </div>
+            </div>
+            {values.trackStock &&
+              (values.sizes.length === 0 ? (
+                <p className={`${hintClass} mt-3`}>Choose its sizes first.</p>
+              ) : (
+                <>
+                  <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" aria-describedby={describe("stock")}>
+                    {values.sizes.map((size, index) => {
+                      const left = Number(values.stock[size] || 0);
+                      const note = stockNote(left);
+                      return (
+                        <li key={size} className="rounded-xl border border-primary/30 p-3">
+                          <label htmlFor={index === 0 ? "product-stock" : `product-stock-${index}`} className="text-sm font-bold">
+                            {size}
+                          </label>
+                          <input
+                            id={index === 0 ? "product-stock" : `product-stock-${index}`}
+                            className={`${inputClass} h-10`}
+                            inputMode="numeric"
+                            placeholder="0"
+                            value={values.stock[size] ?? ""}
+                            aria-invalid={Boolean(fieldErrors.stock)}
+                            aria-label={`Pieces left in size ${size}`}
+                            onChange={(event) => update({ stock: { ...values.stock, [size]: onlyDigits(event.target.value).slice(0, 5) } }, "stock")}
+                          />
+                          <p
+                            className={`mt-1 text-xs font-bold ${left <= 0 ? "text-destructive" : note ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+                          >
+                            {note ?? "In stock"}
+                          </p>
+                          {(stockFrom[size] ?? 0) < 0 && (
+                            <p className="mt-0.5 text-xs text-destructive">
+                              {-stockFrom[size]} more sold than were left
+                            </p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className={hintClass} aria-live="polite">
+                    {values.sizes.reduce((total, size) => total + Number(values.stock[size] || 0), 0).toLocaleString("en-IN")} pieces in
+                    all. Orders placed while this page is open are counted too: saving changes each size by what you change here.
+                  </p>
+                </>
+              ))}
+            {errorFor("stock")}
+          </div>
         </Section>
 
         <Section
@@ -1065,9 +1222,164 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
             )}
           </p>
         </Section>
+
+        <Section
+          icon={Palette}
+          title="Custom print"
+          headingId="product-custom-heading"
+          description="Let customers upload their own design to print on it."
+        >
+          <div className="flex items-start gap-3">
+            <input
+              id="product-customisation"
+              type="checkbox"
+              className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
+              checked={custom.enabled}
+              aria-describedby={describe("customisation", "product-customisation-hint")}
+              onChange={(event) => updateCustom({ enabled: event.target.checked })}
+            />
+            <div>
+              <label htmlFor="product-customisation" className="cursor-pointer font-bold">
+                Customers can print their own design
+              </label>
+              <p id="product-customisation-hint" className={`${hintClass} mt-1`}>
+                They choose where it goes, upload an image on the product page, and pay the printing price on top. Signing in is
+                needed to upload.
+              </p>
+            </div>
+          </div>
+
+          {custom.enabled ? (
+            <>
+              <fieldset className="mt-6">
+                <legend className={labelClass}>Where it can be printed, and what each place adds</legend>
+                <ul className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {PRINT_AREAS.map((area) => {
+                    const option = custom.areas[area];
+                    const info = PRINT_AREA_INFO[area];
+                    return (
+                      <li
+                        key={area}
+                        className={`rounded-xl border p-3 transition-colors ${option.on ? "border-primary bg-primary/5" : "border-primary/30"}`}
+                      >
+                        <label className="flex cursor-pointer items-center gap-3">
+                          <input
+                            type="checkbox"
+                            className="size-4 shrink-0 cursor-pointer accent-primary"
+                            checked={option.on}
+                            onChange={(event) => updateArea(area, { on: event.target.checked })}
+                          />
+                          <PrintAreaIcon area={area} className="size-10 shrink-0 text-foreground" />
+                          <span className="min-w-0">
+                            <span className="block font-bold">{info.label}</span>
+                            <span className="block text-sm text-muted-foreground">{info.hint}</span>
+                          </span>
+                        </label>
+                        {option.on && (
+                          <div className="mt-3 flex items-center gap-2 pl-7">
+                            <label htmlFor={`product-print-${area}`} className="text-sm text-muted-foreground">
+                              Adds
+                            </label>
+                            <div className="relative w-32">
+                              <span aria-hidden="true" className="absolute inset-y-0 left-3 flex items-center text-muted-foreground">
+                                ₹
+                              </span>
+                              <input
+                                id={`product-print-${area}`}
+                                className={`${inputClass} h-10 pl-7`}
+                                inputMode="numeric"
+                                placeholder="0"
+                                value={option.price}
+                                aria-invalid={Boolean(fieldErrors.customisation) && option.price === ""}
+                                aria-describedby={fieldErrors.customisation ? "product-customisation-error" : undefined}
+                                aria-label={`What printing on the ${info.label.toLowerCase()} adds, in rupees`}
+                                onChange={(event) => updateArea(area, { price: onlyDigits(event.target.value).slice(0, 4) })}
+                              />
+                            </div>
+                            <span className="text-sm text-muted-foreground">a piece</span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className={hintClass}>
+                  Enter ₹0 where printing is free, up to {formatRupees(MAX_PRINT_PRICE)} a place. Customers pay for each place they
+                  print on.
+                </p>
+              </fieldset>
+
+              <div className="mt-6 space-y-4">
+                {(
+                  [
+                    [
+                      "required",
+                      "Only sold with a design",
+                      "Customers can't buy it plain, like a blank made for printing. Leave it off to sell it both ways.",
+                    ],
+                    [
+                      "noReturns",
+                      "Printed pieces can't be returned or replaced",
+                      "Their orders say No returns, whatever Returns above says. Plain pieces keep that policy.",
+                    ],
+                  ] as const
+                ).map(([key, label, hint]) => (
+                  <div key={key} className="flex items-start gap-3">
+                    <input
+                      id={`product-custom-${key}`}
+                      type="checkbox"
+                      className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
+                      checked={custom[key]}
+                      aria-describedby={`product-custom-${key}-hint`}
+                      onChange={(event) => updateCustom({ [key]: event.target.checked })}
+                    />
+                    <div>
+                      <label htmlFor={`product-custom-${key}`} className="cursor-pointer font-bold">
+                        {label}
+                      </label>
+                      <p id={`product-custom-${key}-hint`} className={`${hintClass} mt-1`}>
+                        {hint}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-6">
+                <label className={labelClass} htmlFor="product-custom-note">
+                  Note to customers <span className="font-normal text-muted-foreground">(optional)</span>
+                </label>
+                <input
+                  id="product-custom-note"
+                  className={inputClass}
+                  maxLength={PRINT_NOTE_MAX}
+                  placeholder="Like A PNG with a clear background prints best"
+                  value={custom.note}
+                  aria-describedby="product-custom-note-hint"
+                  onChange={(event) => updateCustom({ note: event.target.value })}
+                />
+                <p id="product-custom-note-hint" className={hintClass}>
+                  Shown beside the upload on the product page.
+                </p>
+              </div>
+
+              <p className="mt-4 rounded-xl bg-primary/5 px-4 py-3 text-sm" aria-live="polite">
+                {printPreview}
+              </p>
+            </>
+          ) : (
+            PRINT_AREAS.some((area) => custom.areas[area].on) && (
+              <p className="mt-4 rounded-xl bg-primary/5 px-4 py-3 text-sm">
+                Turned off: customers can&apos;t add a design. The places and prices stay saved for when it&apos;s turned on again.
+              </p>
+            )
+          )}
+          {errorFor("customisation")}
+        </Section>
       </div>
 
-      <div className="lg:sticky lg:top-below-header">
+      {/* Stays in view beside the form; on a short screen it scrolls by itself, so Save is never out of reach */}
+      <div className="lg:sticky lg:top-below-header lg:max-h-[calc(100dvh-var(--header-height,0px)-3rem)] lg:overflow-y-auto lg:overscroll-contain">
         <Section icon={Eye} title="Status" headingId="product-status">
           <div className="flex items-start gap-3">
             <input

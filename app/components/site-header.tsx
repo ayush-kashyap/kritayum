@@ -5,7 +5,7 @@ import { User } from "lucide-react";
 import logo from "@/app/assets/logo.svg";
 import logoCream from "@/app/assets/logo_cream.svg";
 import { isAdminEmail } from "@/app/lib/admin-access";
-import { getCart } from "@/app/lib/cart";
+import { getCartCount } from "@/app/lib/cart";
 import { getCategoryTree } from "@/app/lib/categories";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { getCurrentUser, hasSessionCookie } from "@/app/lib/session";
@@ -48,7 +48,7 @@ async function HeaderAccountMenu() {
 // How many items are in the cart, filled in per request. Guests with no cart cost no database lookup.
 async function cartCount() {
   try {
-    return (await getCart()).count;
+    return await getCartCount();
   } catch (error) {
     if (!isDatabaseUnavailable(error)) throw error;
     // The plain bag, while the database can't be reached

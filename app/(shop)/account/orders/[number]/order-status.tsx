@@ -9,6 +9,7 @@ import {
   type OrderStep,
   type OrderView,
 } from "@/app/lib/order-rules";
+import ShipmentDetails from "../shipment-details";
 import CancelOrder from "./cancel-order";
 
 // The order's steps, each with the date it was reached: done ones ticked, the current one marked.
@@ -88,6 +89,9 @@ function cancelNote(order: OrderView, cancellable: { allowed: boolean; charge: n
   return "Free to cancel until it ships.";
 }
 
+// The steps once it has left the shop, when its courier details are shown
+const SENT = new Set<string>(["shipped", "out-for-delivery", "delivered"]);
+
 export default function OrderStatus({ order, cancellable, shippedCharge }: {
   order: OrderView;
   // From cancellationFor, worked out on the server with the shop's charge
@@ -101,6 +105,9 @@ export default function OrderStatus({ order, cancellable, shippedCharge }: {
         Order status
       </h2>
       <OrderSteps order={order} />
+      {order.shipment && SENT.has(order.status) && (
+        <ShipmentDetails shipment={order.shipment} delivered={order.status === "delivered"} className="mt-5" />
+      )}
       {(note || cancellable.allowed) && (
         <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-t pt-5">
           {cancellable.allowed && <CancelOrder order={order} charge={cancellable.charge} />}

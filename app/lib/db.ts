@@ -1,4 +1,5 @@
 import "server-only";
+import { attachDatabasePool } from "@vercel/functions";
 import mongoose from "mongoose";
 import { io } from "next/cache";
 
@@ -12,6 +13,10 @@ const CHECK_EVERY_MS = 1_000;
 const CHECK_TIMEOUT_MS = 3_000;
 // While the database can't be reached at all, the server tries to connect again this often
 const RETRY_EVERY_MS = 10_000;
+// A connection left unused this long is closed. On Vercel, attachDatabasePool keeps the function
+// awake that long after a request, so sleeping copies of the site don't hold Atlas connections
+// open (the free cluster allows 500 at once).
+const IDLE_CONNECTION_MS = 5_000;
 
 type DatabaseState = {
   // The first connection attempt of this server. Only requests that arrive before it ends wait for it.
@@ -89,7 +94,10 @@ async function attemptConnection(): Promise<void> {
       // Without it the customer gets an answer at once and can try again.
       retryReads: false,
       retryWrites: false,
+      maxIdleTimeMS: IDLE_CONNECTION_MS,
     });
+    // Does nothing outside Vercel
+    attachDatabasePool(mongoose.connection.getClient());
     // From here on the MongoDB driver reconnects by itself whenever the database comes back
     if (state.isDown) markUp();
     else console.info("Connected to MongoDB");

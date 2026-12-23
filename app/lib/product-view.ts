@@ -1,7 +1,9 @@
 // How products are shown in lists, such as the home page's cards. Shared with the browser, so it
 // holds nothing private.
 
+import type { Customisation } from "./custom-print";
 import type { ProductSpecs } from "./product-specs";
+import type { SizeStock } from "./stock";
 import type { SizeChart } from "./size-chart";
 
 // Where product photos are shown from: the R2 bucket they're uploaded to in the admin panel, by its
@@ -43,6 +45,10 @@ export type ProductCardView = {
   price: number;
   // The price before the discount; the same as price when there's none
   mrp: number;
+  // Whether customers can print their own design on it
+  customisable?: boolean;
+  // Whether its stock is counted and none is left in any size
+  soldOut?: boolean;
   // Only on the built-in samples shown before the shop has products: the colour their picture is drawn in
   sample?: { swatch: string; darkSwatch: boolean };
 };
@@ -108,6 +114,10 @@ export type ProductPageView = ProductSpecs & {
   countryOfOrigin: string;
   // null for products added before return policies, until one is chosen for them
   returns: ProductReturns | null;
+  // How customers can print their own design on it; null when they can't
+  customisation: Customisation | null;
+  // Pieces left of each size; null when its stock isn't counted
+  stock: SizeStock | null;
 };
 
 // 1299 against an MRP of 1999 as 35 (per cent off); 0 when there's no discount

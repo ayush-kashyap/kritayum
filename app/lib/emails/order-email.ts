@@ -1,5 +1,6 @@
-// The emails about orders: to the customer when their order is placed and when they ask for a
-// return or replacement, and to the shop's orders inbox about that request. Dressed like the sign-in
+// The emails about orders: to the customer when their order is placed, ships, is out for delivery,
+// is delivered or is cancelled by the shop, and when they ask for a return or replacement; to the
+// shop's support inbox about that request and about cancellations. Dressed like the sign-in
 // code email (login-code-email.ts): the cream page, the card with the logo, the Georgia heading.
 // Plain functions with nothing server-only, so they're easy to check.
 
@@ -43,6 +44,8 @@ export type EmailOrderItem = {
   // Per piece, in rupees
   price: number;
   mrp: number;
+  // For a custom print, where it's printed, like "Front + Back"; null for a plain piece
+  printedOn: string | null;
 };
 
 export type EmailOrderAddress = {
@@ -67,6 +70,8 @@ export type EmailOrder = {
   delivery: number;
   // Shipping fees waived on the customer's first order
   shippingWaived: number;
+  // The coupon used, and what it took off; null when none
+  coupon: { code: string; discount: number } | null;
   total: number;
 };
 
@@ -120,7 +125,7 @@ ${entries
 }
 
 const itemLine = (item: EmailOrderItem) =>
-  [item.colour, `Size ${item.size}`, `Qty ${item.quantity}`].filter(Boolean).join(" · ");
+  [item.colour, `Size ${item.size}`, `Qty ${item.quantity}`, item.printedOn && `Your print: ${item.printedOn}`].filter(Boolean).join(" · ");
 
 // Each item in a table of its own, so one with a photo doesn't push the others' words aside
 function itemRows(items: EmailOrderItem[]) {
@@ -217,16 +222,16 @@ ${body}
 `;
 }
 
-const replyFooter = (ordersEmail: string) =>
-  `Questions about your order? Reply to this email, or write to <a href="mailto:${escapeHtml(ordersEmail)}" style="color:${MUTED};text-decoration:underline;">${escapeHtml(ordersEmail)}</a>.`;
+const replyFooter = (supportEmail: string) =>
+  `Questions about your order? Reply to this email, or write to <a href="mailto:${escapeHtml(supportEmail)}" style="color:${MUTED};text-decoration:underline;">${escapeHtml(supportEmail)}</a>.`;
 
 // To the customer, once their order is placed: paid on delivery, or paid online. orderUrl is its page,
 // or null when the site's address isn't known (then there's no button).
-export function renderOrderPlacedEmail({ order, name, orderUrl, ordersEmail }: {
+export function renderOrderPlacedEmail({ order, name, orderUrl, supportEmail }: {
   order: EmailOrder;
   name: string | null;
   orderUrl: string | null;
-  ordersEmail: string;
+  supportEmail: string;
 }): Rendered {
   const greeting = firstName(name);
   const cod = order.paymentMethod === "cod";
@@ -239,6 +244,7 @@ export function renderOrderPlacedEmail({ order, name, orderUrl, ordersEmail }: {
     ["Total MRP", formatRupees(order.totalMrp)],
     ...(order.discount > 0 ? [["Discount on MRP", `−${formatRupees(order.discount)}`] as [string, string]] : []),
     ["Shipping fee", order.shippingWaived > 0 ? "Free on your first order" : order.delivery === 0 ? "Free" : formatRupees(order.delivery)],
+    ...(order.coupon ? [[`Coupon (${order.coupon.code})`, `−${formatRupees(order.coupon.discount)}`] as [string, string]] : []),
     [cod ? "To pay on delivery" : "Total paid", formatRupees(order.total)],
   ];
   const address = addressLines(order.address);
@@ -271,7 +277,7 @@ export function renderOrderPlacedEmail({ order, name, orderUrl, ordersEmail }: {
     `DELIVERY ADDRESS\n${address.join("\n")}`,
     orderUrl ? `View your order: ${orderUrl}` : null,
     "—",
-    `Questions about your order? Reply to this email, or write to ${ordersEmail}.`,
+    `Questions about your order? Reply to this email, or write to ${supportEmail}.`,
     `© ${new Date().getFullYear()} Kritayum`,
   ]
     .filter(Boolean)
@@ -279,7 +285,7 @@ export function renderOrderPlacedEmail({ order, name, orderUrl, ordersEmail }: {
 
   return {
     subject,
-    html: layout({ title: subject, preview: `${intro} ${payment}`, heading: "Your order is placed.", body, footer: replyFooter(ordersEmail) }),
+    html: layout({ title: subject, preview: `${intro} ${payment}`, heading: "Your order is placed.", body, footer: replyFooter(supportEmail) }),
     text: `${text}\n`,
   };
 }
@@ -291,6 +297,7 @@ function requestRows(item: EmailOrderItem, request: EmailRequest): [string, stri
   return [
     ["Item", `${item.name}${item.colour ? `, ${item.colour}` : ""}`],
     ["Size bought", item.size],
+    ...(item.printedOn ? [["Custom print", item.printedOn] as [string, string]] : []),
     ["Pieces", `${request.quantity} of ${item.quantity}`],
     ...(request.kind === "replace" && request.newSize ? [["Size wanted", request.newSize] as [string, string]] : []),
     ["Reason", REQUEST_REASONS[request.reason]],
@@ -298,7 +305,7 @@ function requestRows(item: EmailOrderItem, request: EmailRequest): [string, stri
 }
 
 // To the customer, once they've asked to return or replace an item
-export function renderRequestEmail({ orderNumber, item, request, returns, name, orderUrl, ordersEmail }: {
+export function renderRequestEmail({ orderNumber, item, request, returns, name, orderUrl, supportEmail }: {
   orderNumber: string;
   item: EmailOrderItem;
   request: EmailRequest;
@@ -306,7 +313,7 @@ export function renderRequestEmail({ orderNumber, item, request, returns, name, 
   returns: ProductReturns | null;
   name: string | null;
   orderUrl: string | null;
-  ordersEmail: string;
+  supportEmail: string;
 }): Rendered {
   const greeting = firstName(name);
   const word = kindWord(request.kind);
@@ -336,7 +343,7 @@ export function renderRequestEmail({ orderNumber, item, request, returns, name, 
     policy ? [policy, conditions].filter(Boolean).join(" ") : null,
     orderUrl ? `View your order: ${orderUrl}` : null,
     "—",
-    `Questions about your order? Reply to this email, or write to ${ordersEmail}.`,
+    `Questions about your order? Reply to this email, or write to ${supportEmail}.`,
     `© ${new Date().getFullYear()} Kritayum`,
   ]
     .filter(Boolean)
@@ -349,13 +356,13 @@ export function renderRequestEmail({ orderNumber, item, request, returns, name, 
       preview: intro,
       heading: `${REQUEST_KIND_NAMES[request.kind]} requested.`,
       body,
-      footer: replyFooter(ordersEmail),
+      footer: replyFooter(supportEmail),
     }),
     text: `${text}\n`,
   };
 }
 
-// To the shop's orders inbox, so someone picks the request up. Replying goes to the customer.
+// To the shop's support inbox, so someone picks the request up. Replying goes to the customer.
 export function renderRequestNoticeEmail({ order, item, request, returns, customer }: {
   order: EmailOrder;
   item: EmailOrderItem;
@@ -401,7 +408,7 @@ export function renderRequestNoticeEmail({ order, item, request, returns, custom
   };
 }
 
-// To the shop's orders inbox when a customer cancels, so an order already packed or on its way is
+// To the shop's support inbox when a customer cancels, so an order already packed or on its way is
 // stopped. Replying goes to the customer.
 export function renderCancellationNoticeEmail({ order, statusBefore, reason, charge, refund, customer }: {
   order: EmailOrder;
@@ -443,4 +450,214 @@ export function renderCancellationNoticeEmail({ order, statusBefore, reason, cha
     html: layout({ title: subject, preview: intro, heading: "Order cancelled", body, footer: "Sent by the Kritayum shop when a customer cancels an order." }),
     text: `${text}\n`,
   };
+}
+
+export type EmailShipment = { courier: string | null; trackingNumber: string | null; trackingUrl: string | null };
+
+// The courier and tracking number as rows, with the button to follow the parcel; "" when none
+function trackingBlock(shipment: EmailShipment | null) {
+  if (!shipment) return { html: "", text: null };
+  const entries: [string, string][] = [
+    ...(shipment.courier ? [["Courier", shipment.courier] as [string, string]] : []),
+    ...(shipment.trackingNumber ? [["Tracking number", shipment.trackingNumber] as [string, string]] : []),
+  ];
+  const html = [
+    subheading("Tracking"),
+    entries.length > 0 ? rows(entries) : "",
+    shipment.trackingUrl ? `<div style="padding-top:12px;">${button("Track your parcel", shipment.trackingUrl)}</div>` : "",
+  ].join("\n");
+  const text = [
+    "TRACKING",
+    ...entries.map(([label, value]) => `${label}: ${value}`),
+    shipment.trackingUrl ? `Track your parcel: ${shipment.trackingUrl}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { html, text };
+}
+
+const itemsText = (items: EmailOrderItem[]) =>
+  items.map((item) => `- ${item.name} (${itemLine(item)}): ${formatRupees(item.price * item.quantity)}`).join("\n");
+
+const countHeading = (items: EmailOrderItem[]) => {
+  const count = items.reduce((total, item) => total + item.quantity, 0);
+  return `${count} ${count === 1 ? "item" : "items"}`;
+};
+
+// One email to the customer as their order moves on: the words differ, the dress is the same
+function stepEmail({ subject, heading, greeting, lines, sections, orderUrl, supportEmail }: {
+  subject: string;
+  heading: string;
+  greeting: string;
+  // Paragraphs of plain text; one starting with ** is in bold
+  lines: (string | null)[];
+  // Further blocks, as HTML and as text
+  sections: { html: string; text: string | null }[];
+  orderUrl: string | null;
+  supportEmail: string;
+}): Rendered {
+  const shown = lines.filter((line): line is string => Boolean(line));
+  const plain = (line: string) => line.replace(/^\*\*/, "");
+  const body = [
+    paragraph(`Hello ${escapeHtml(greeting)},`),
+    ...shown.map((line) => paragraph(line.startsWith("**") ? `<strong>${escapeHtml(plain(line))}</strong>` : escapeHtml(line))),
+    ...sections.map((section) => section.html),
+    orderUrl ? `<div style="padding-top:20px;">${button("View your order", orderUrl)}</div>` : "",
+  ].join("\n");
+  const text = [
+    heading,
+    `Hello ${greeting},`,
+    ...shown.map(plain),
+    ...sections.map((section) => section.text),
+    orderUrl ? `View your order: ${orderUrl}` : null,
+    "—",
+    `Questions about your order? Reply to this email, or write to ${supportEmail}.`,
+    `© ${new Date().getFullYear()} Kritayum`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    subject,
+    html: layout({ title: subject, preview: shown.map(plain).join(" "), heading, body, footer: replyFooter(supportEmail) }),
+    text: `${text}\n`,
+  };
+}
+
+const itemsSection = (items: EmailOrderItem[]) => ({
+  html: `${subheading(countHeading(items))}\n${itemRows(items)}`,
+  text: `${countHeading(items).toUpperCase()}\n${itemsText(items)}`,
+});
+
+const addressSection = (title: string, address: EmailOrderAddress) => ({
+  html: `${subheading(title)}\n<p style="margin:0 0 8px;${TEXT}">${addressLines(address).map(escapeHtml).join("<br>")}</p>`,
+  text: `${title.toUpperCase()}\n${addressLines(address).join("\n")}`,
+});
+
+// To the customer when the shop marks their order shipped. deliveryEstimate is the shop's usual
+// delivery time, like "3–7 days", or null when it hasn't said.
+export function renderShippedEmail({ order, name, orderUrl, supportEmail, shipment, deliveryEstimate }: {
+  order: EmailOrder;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+  shipment: EmailShipment | null;
+  deliveryEstimate: string | null;
+}): Rendered {
+  const courier = shipment?.courier;
+  return stepEmail({
+    subject: `Your Kritayum order ${order.number} has shipped`,
+    heading: "Your order is on its way.",
+    greeting: firstName(name),
+    lines: [
+      `Good news: your order ${order.number} has shipped${courier ? ` with ${courier}` : ""}.${
+        deliveryEstimate ? ` It usually arrives within ${deliveryEstimate}.` : ""
+      }`,
+      order.paymentMethod === "cod" ? `**Keep ${formatRupees(order.total)} ready to pay in cash when it arrives.` : null,
+      shipment ? null : "We'll email you again when it's out for delivery.",
+    ],
+    sections: [trackingBlock(shipment), itemsSection(order.items), addressSection("Delivering to", order.address)],
+    orderUrl,
+    supportEmail,
+  });
+}
+
+// To the customer when the shop adds or changes the courier details of an order already on its way
+export function renderTrackingEmail({ order, name, orderUrl, supportEmail, shipment }: {
+  order: EmailOrder;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+  shipment: EmailShipment;
+}): Rendered {
+  return stepEmail({
+    subject: `Tracking details for your Kritayum order ${order.number}`,
+    heading: "Your tracking details.",
+    greeting: firstName(name),
+    lines: [`Here's how to follow your order ${order.number}, which is on its way to you.`],
+    sections: [trackingBlock(shipment)],
+    orderUrl,
+    supportEmail,
+  });
+}
+
+// To the customer when their order is out for delivery
+export function renderOutForDeliveryEmail({ order, name, orderUrl, supportEmail, shipment }: {
+  order: EmailOrder;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+  shipment: EmailShipment | null;
+}): Rendered {
+  return stepEmail({
+    subject: `Your Kritayum order ${order.number} is out for delivery`,
+    heading: "Arriving today.",
+    greeting: firstName(name),
+    lines: [
+      `Your order ${order.number} is out for delivery and should reach you today.`,
+      order.paymentMethod === "cod"
+        ? `**Please keep ${formatRupees(order.total)} ready to pay in cash.`
+        : "It's already paid for, so there's nothing to pay.",
+    ],
+    sections: [trackingBlock(shipment), addressSection("Delivering to", order.address)],
+    orderUrl,
+    supportEmail,
+  });
+}
+
+// To the customer once their order is delivered. returns says what they can send back: null when
+// nothing can go back; until is the last day when every item that can shares it, else null.
+export function renderDeliveredEmail({ order, name, orderUrl, supportEmail, returns }: {
+  order: EmailOrder;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+  returns: { until: string | null } | null;
+}): Rendered {
+  const where = orderUrl ? "from your order's page" : "from My orders on our website";
+  return stepEmail({
+    subject: `Your Kritayum order ${order.number} was delivered`,
+    heading: "Delivered.",
+    greeting: firstName(name),
+    lines: [
+      `Your order ${order.number} was delivered. We hope you love it.`,
+      returns
+        ? returns.until
+          ? `Something not right? You can ask for a return or replacement ${where} until ${returns.until}.`
+          : `Something not right? You can ask for a return or replacement ${where}: each item shows whether it can go back, and until when.`
+        : null,
+    ],
+    sections: [itemsSection(order.items)],
+    orderUrl,
+    supportEmail,
+  });
+}
+
+// To the customer when the shop cancels their order. reason is the shop's own words, or null;
+// refundWithin is how long refunds usually take, like "7 days", or null when the shop hasn't said.
+export function renderShopCancelledEmail({ order, name, orderUrl, supportEmail, reason, refundWithin }: {
+  order: EmailOrder;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+  reason: string | null;
+  refundWithin: string | null;
+}): Rendered {
+  const paid = order.paymentMethod === "online" && order.total > 0;
+  return stepEmail({
+    subject: `Your Kritayum order ${order.number} was cancelled`,
+    heading: "Your order was cancelled.",
+    greeting: firstName(name),
+    lines: [
+      `We're sorry: we've had to cancel your order ${order.number}.`,
+      reason ? `Why: ${reason}` : null,
+      paid
+        ? `**We'll refund the full ${formatRupees(order.total)} to the way you paid${refundWithin ? `, usually within ${refundWithin}` : ""}.`
+        : order.paymentMethod === "cod"
+          ? "**It was to be paid on delivery, so there's nothing to pay and nothing to refund."
+          : null,
+    ],
+    sections: [itemsSection(order.items)],
+    orderUrl,
+    supportEmail,
+  });
 }

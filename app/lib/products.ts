@@ -1,5 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
+import { readCustomisation } from "@/app/lib/custom-print";
+import { readStock, soldOut } from "@/app/lib/stock";
 import { isDatabaseUnavailable, requireDatabase } from "@/app/lib/db";
 import { ProductModel } from "@/app/models/product";
 import { CATEGORY_SLUG } from "./category-tree";
@@ -16,6 +18,9 @@ export const PRODUCTS_TAG = "products";
 // Called by the admin panel after it adds, changes or deletes a product: the next visit to the
 // home page, a product page or a category page reads the products again, rather than showing the old
 // ones while it does
+// One product's own cache tag, for changes to its stock, which touch only its page
+export const productTag = (id: string) => `product:${id}`;
+
 export function showProductChangesNow() {
   revalidateTag(PRODUCTS_TAG, { expire: 0 });
 }
@@ -42,9 +47,13 @@ type ProductRow = {
   images?: string[];
   price: number;
   mrp?: number | null;
+  customisation?: Parameters<typeof readCustomisation>[0];
+  sizes?: string[];
+  trackStock?: boolean | null;
+  stock?: { size: string; quantity: number }[] | null;
 };
 
-const CARD_FIELDS = { slug: 1, name: 1, colour: 1, images: 1, price: 1, mrp: 1 };
+const CARD_FIELDS = { slug: 1, name: 1, colour: 1, images: 1, price: 1, mrp: 1, customisation: 1, sizes: 1, trackStock: 1, stock: 1 };
 
 function toCard(row: ProductRow): ProductCardView {
   return {
@@ -55,6 +64,8 @@ function toCard(row: ProductRow): ProductCardView {
     image: firstPhoto(row.images ?? []),
     price: row.price,
     mrp: Math.max(row.mrp ?? row.price, row.price),
+    customisable: readCustomisation(row.customisation) !== null,
+    soldOut: soldOut(readStock(row, row.sizes ?? [])),
   };
 }
 
@@ -126,6 +137,7 @@ type ProductPageRow = ProductRow & Partial<Record<SpecField, string | null>> & {
   returnDays?: number | null;
   returnNote?: string | null;
   shippingFee?: number | null;
+  customisation?: Parameters<typeof readCustomisation>[0];
 };
 
 const PAGE_FIELDS = {
@@ -142,6 +154,7 @@ const PAGE_FIELDS = {
   returnDays: 1,
   returnNote: 1,
   shippingFee: 1,
+  customisation: 1,
 };
 
 function toPageView(row: ProductPageRow): ProductPageView {
@@ -163,6 +176,8 @@ function toPageView(row: ProductPageRow): ProductPageView {
     care: row.care ?? "",
     countryOfOrigin: row.countryOfOrigin || "India",
     returns: readReturns(row),
+    customisation: readCustomisation(row.customisation),
+    stock: readStock(row, row.sizes),
   };
 }
 
@@ -179,7 +194,10 @@ export async function getProductPage(slug: string): Promise<ProductPageResult> {
   try {
     await requireDatabase();
     const row = await ProductModel.findOne({ slug, visible: true }, PAGE_FIELDS).lean<ProductPageRow>();
-    return row ? { status: "ok", product: toPageView(row) } : { status: "not-found" };
+    if (!row) return { status: "not-found" };
+    // Orders taking from its stock refresh only this page
+    cacheTag(productTag(String(row._id)));
+    return { status: "ok", product: toPageView(row) };
   } catch (error) {
     if (!isDatabaseUnavailable(error)) throw error;
     return { status: "database-down" };

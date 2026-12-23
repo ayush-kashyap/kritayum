@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Shirt } from "lucide-react";
+import { Palette, Shirt } from "lucide-react";
 import { adminProductPath } from "@/app/lib/admin-links";
 import { formatRupees } from "@/app/lib/cart-rules";
 import { percentOff, productPath, type ProductCardView } from "@/app/lib/product-view";
@@ -48,6 +48,17 @@ export default function ProductCard({ product, eager = false }: { product: Produ
         {product.sample && (
           <span className="absolute top-3 left-3 rounded-full bg-background/90 px-2.5 py-1 text-xs font-bold tracking-wider text-brand uppercase">
             Sample
+          </span>
+        )}
+        {product.soldOut && (
+          <span className="absolute top-3 left-3 rounded-full bg-foreground/85 px-2.5 py-1 text-xs font-bold tracking-wider text-background uppercase">
+            Sold out
+          </span>
+        )}
+        {product.customisable && !product.soldOut && (
+          <span className="absolute bottom-3 left-3 flex items-center gap-1 rounded-full bg-background/90 px-2.5 py-1 text-xs font-bold text-brand shadow-sm">
+            <Palette className="size-3.5" aria-hidden="true" />
+            Add your design
           </span>
         )}
       </div>

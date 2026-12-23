@@ -14,6 +14,7 @@ import { descriptionText } from "@/app/lib/description-format";
 import { SPEC_FIELDS, SPECS, suggestedGender } from "@/app/lib/product-specs";
 import { percentOff, returnSummary, type ProductPageView, type ProductReturns } from "@/app/lib/product-view";
 import { getProductPage, getRelatedProducts, productSlugsToPrebuild } from "@/app/lib/products";
+import { soldOut } from "@/app/lib/stock";
 import { Loading, Skeleton } from "../../account/account-ui";
 import RetryButton from "../../account/retry-button";
 import AddToBag from "./add-to-bag";
@@ -83,7 +84,7 @@ function productJsonLd(product: ProductPageView) {
       "@type": "Offer",
       price: product.price,
       priceCurrency: "INR",
-      availability: "https://schema.org/InStock",
+      availability: soldOut(product.stock) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
       itemCondition: "https://schema.org/NewCondition",
       ...(product.returns ? { hasMerchantReturnPolicy: returnPolicyJsonLd(product.returns) } : {}),
     },
@@ -191,6 +192,17 @@ function DeliveryPromises({ shippingFee, returns }: { shippingFee: number; retur
           </li>
         ))}
       </ul>
+      <p className="mt-3 text-sm text-muted-foreground">
+        More about{" "}
+        <Link href="/policies/shipping" className="font-bold text-brand underline-offset-4 hover:underline">
+          shipping
+        </Link>{" "}
+        and{" "}
+        <Link href="/policies/returns" className="font-bold text-brand underline-offset-4 hover:underline">
+          returns
+        </Link>
+        .
+      </p>
     </div>
   );
 }
@@ -331,6 +343,9 @@ async function Product({ params }: { params: Params }) {
               name={product.name}
               sizes={product.sizes}
               sizeChart={product.sizeChart}
+              price={product.price}
+              customisation={product.customisation}
+              stock={product.stock}
             />
           </div>
 

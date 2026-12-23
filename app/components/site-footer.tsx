@@ -5,9 +5,10 @@ import { Suspense } from "react";
 import { Banknote, Truck } from "lucide-react";
 import logo from "@/app/assets/logo.svg";
 import logoCream from "@/app/assets/logo_cream.svg";
+import { POLICY_PAGES } from "@/app/(shop)/policies/policy-links";
 import { adminMenuPath } from "@/app/lib/admin-links";
 import { getCategoryTree } from "@/app/lib/categories";
-import { ORDERS_EMAIL, SUPPORT_EMAIL } from "@/app/lib/site";
+import { CONTACTS } from "@/app/lib/site";
 import { AdminEditLink } from "./admin-edit";
 import LeavingSiteLink from "./leaving-site-link";
 
@@ -20,11 +21,6 @@ const HELP_LINKS = [
   { href: "/cart", label: "Your bag" },
   { href: "/account/addresses", label: "Saved addresses" },
   { href: "/account/privacy", label: "Privacy center" },
-];
-
-const CONTACTS = [
-  { label: "Orders and deliveries", email: ORDERS_EMAIL },
-  { label: "Everything else", email: SUPPORT_EMAIL },
 ];
 
 // The year for the copyright line: worked out when the page is built, and again each day
@@ -121,8 +117,19 @@ export default async function SiteFooter() {
       </div>
 
       <div className="border-t">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 text-sm text-muted-foreground lg:flex-row lg:items-center lg:justify-between lg:gap-6">
           <p>© {await currentYear()} Kritayum. All rights reserved.</p>
+          <nav aria-label="Policies">
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">
+              {POLICY_PAGES.map(({ href, short }) => (
+                <li key={href}>
+                  <Link href={href} className="underline-offset-4 hover:text-brand hover:underline">
+                    {short}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
           {/* The site's credit, beside the copyright line where site credits usually go */}
           <p>
             Crafted by{" "}

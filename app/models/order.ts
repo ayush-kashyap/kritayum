@@ -1,5 +1,7 @@
 import "server-only";
 import { deleteModel, Schema, model, models, type InferSchemaType } from "mongoose";
+import { COUPON_KINDS } from "@/app/lib/coupon-rules";
+import { PRINT_AREAS } from "@/app/lib/custom-print";
 import {
   ORDER_STATUSES,
   PAYMENT_METHODS,
@@ -10,6 +12,7 @@ import {
   REQUEST_STATUSES,
 } from "@/app/lib/order-rules";
 import { RETURN_POLICIES } from "@/app/lib/product-view";
+import { SHIPMENT_MAX } from "@/app/lib/shipment";
 
 // The product's return policy as it was when the order was placed (see product-view.ts)
 const orderReturnsSchema = new Schema(
@@ -18,6 +21,37 @@ const orderReturnsSchema = new Schema(
     // Days from delivery, for returns and exchanges
     days: Number,
     note: String,
+  },
+  { _id: false },
+);
+
+// The customer's own design printed on an item, copied from their saved design when the order was
+// placed, with what printing in each place cost then (see app/models/design.ts)
+const orderDesignSchema = new Schema(
+  {
+    designId: { type: Schema.Types.ObjectId, required: true },
+    prints: {
+      type: [
+        new Schema(
+          {
+            area: { type: String, enum: PRINT_AREAS, required: true },
+            // Its file in the R2 bucket, and the address it's shown and downloaded from
+            key: { type: String, required: true },
+            url: { type: String, required: true },
+            name: { type: String, required: true },
+            width: { type: Number, required: true },
+            height: { type: Number, required: true },
+            // What printing here added to each piece, in rupees
+            price: { type: Number, required: true, min: 0 },
+          },
+          { _id: false },
+        ),
+      ],
+      required: true,
+    },
+    note: String,
+    // What printing added to each piece's price, in rupees: the prints' prices together
+    extra: { type: Number, required: true, min: 0 },
   },
   { _id: false },
 );
@@ -42,6 +76,8 @@ const orderItemSchema = new Schema(
     // How it can be sent back. Left out when the product had no policy, and on orders placed before
     // policies were copied: the order page then goes by the product's policy now.
     returns: { type: orderReturnsSchema, default: undefined },
+    // For a custom print: the design printed on it. Its printing is in price and mrp.
+    design: { type: orderDesignSchema, default: undefined },
   },
   { _id: false },
 );
@@ -51,6 +87,9 @@ const orderRequestSchema = new Schema(
   {
     product: { type: Schema.Types.ObjectId, ref: "Product", required: true },
     size: { type: String, required: true },
+    // For a custom print, its design's id (the item's design.designId), as the same product and size
+    // can be bought with more than one design
+    design: Schema.Types.ObjectId,
     kind: { type: String, enum: REQUEST_KINDS, required: true },
     // How many of the pieces bought
     quantity: { type: Number, required: true, min: 1 },
@@ -92,12 +131,37 @@ const paymentSchema = new Schema(
   { _id: false },
 );
 
+// The coupon the order used, as it was when the order was placed
+const orderCouponSchema = new Schema(
+  {
+    // The coupon's id: its uses are counted by it, so a new coupon with the same code starts afresh
+    couponId: { type: Schema.Types.ObjectId, ref: "Coupon", required: true },
+    code: { type: String, required: true },
+    kind: { type: String, enum: COUPON_KINDS, required: true },
+    // What it offered, like "50% off, up to ₹300"
+    summary: { type: String, required: true },
+    // Taken off the order's total, in rupees
+    discount: { type: Number, required: true, min: 0 },
+  },
+  { _id: false },
+);
+
 const rupees = { type: Number, required: true, min: 0 };
 
 // When the shop moved the order to each step (see STEP_DATE_FIELDS in order-rules.ts). Moving it
 // back clears the later steps' dates.
 const trackingSchema = new Schema(
   { packedAt: Date, shippedAt: Date, outForDeliveryAt: Date, deliveredAt: Date },
+  { _id: false },
+);
+
+// How it travels once it ships, as far as the shop filled it in (see app/lib/shipment.ts)
+const shipmentSchema = new Schema(
+  {
+    courier: { type: String, trim: true, maxlength: SHIPMENT_MAX.courier },
+    trackingNumber: { type: String, trim: true, maxlength: SHIPMENT_MAX.trackingNumber },
+    trackingUrl: { type: String, trim: true, maxlength: SHIPMENT_MAX.trackingUrl },
+  },
   { _id: false },
 );
 
@@ -147,16 +211,32 @@ const orderSchema = new Schema(
     delivery: rupees,
     // The shipping fees waived because it was the customer's first order. Left out when none.
     shippingWaived: { type: Number, min: 0 },
+    // The coupon used, if any. Left out when none.
+    coupon: { type: orderCouponSchema, default: undefined },
+    // subtotal + delivery − the coupon's discount
     total: rupees,
     status: { type: String, enum: ORDER_STATUSES, required: true },
     payment: { type: paymentSchema, required: true },
     tracking: { type: trackingSchema, default: undefined },
+    // The courier and tracking number; left out until the shop gives any
+    shipment: { type: shipmentSchema, default: undefined },
     cancellation: { type: cancellationSchema, default: undefined },
     refund: { type: refundSchema, default: undefined },
     // When the customer last changed the delivery address (allowed until the order is packed)
     addressChangedAt: Date,
     // Returns and replacements asked for since
     requests: { type: [orderRequestSchema], default: [] },
+    // The pieces this order took from the shop's stock, to give back if it's cancelled: only products
+    // whose stock is counted. Taken when the order is placed, or paid for online; removed once given back.
+    stockTaken: {
+      type: [
+        new Schema(
+          { product: { type: Schema.Types.ObjectId, required: true }, size: { type: String, required: true }, quantity: { type: Number, required: true } },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
     // When the customer was emailed that the order is placed. Not set when the email failed, or for
     // orders placed before these emails.
     confirmationEmailedAt: Date,
@@ -169,6 +249,8 @@ orderSchema.index({ user: 1, checkoutKey: 1 }, { unique: true });
 orderSchema.index({ user: 1, status: 1, createdAt: -1 });
 // The admin panel's list, newest first, by status
 orderSchema.index({ status: 1, createdAt: -1 });
+// How many orders used a coupon
+orderSchema.index({ "coupon.couponId": 1, status: 1 }, { partialFilterExpression: { "coupon.couponId": { $exists: true } } });
 // Razorpay's messages about a payment name its order
 orderSchema.index(
   { "payment.razorpayOrderId": 1 },

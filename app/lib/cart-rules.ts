@@ -1,6 +1,7 @@
 // How the cart works, kept in one place so the numbers are easy to change. Shared with the
 // browser, so it holds nothing private.
 
+import type { DesignView } from "./custom-print";
 import type { ProductReturns } from "./product-view";
 
 // The most of one item (a product in one size) a cart can hold
@@ -20,8 +21,11 @@ export function formatRupees(amount: number) {
   return rupees.format(amount);
 }
 
-// An item's key in the cart: a product in one size
-export const cartItemKey = (item: { productId: string; size: string }) => `${item.productId}:${item.size}`;
+// An item's key in the cart: a product in one size, with the customer's own design or none
+export const cartItemKey = (item: { productId: string; size: string; design?: string | { id: string } | null }) => {
+  const design = typeof item.design === "string" ? item.design : item.design?.id;
+  return design ? `${item.productId}:${item.size}:${design}` : `${item.productId}:${item.size}`;
+};
 
 // An item in the cart, with what the cart page shows. Prices are per piece, in rupees.
 export type CartItemView = {
@@ -32,8 +36,9 @@ export type CartItemView = {
   colour: string | null;
   image: string | null;
   size: string;
-  // The sizes it comes in, to switch between
+  // The sizes it comes in, to switch between, and those of them sold out
   sizes: string[];
+  soldOutSizes: string[];
   quantity: number;
   price: number;
   // The price before the discount; the same as price when there's none
@@ -42,6 +47,12 @@ export type CartItemView = {
   shippingFee: number;
   // How it can be sent back after delivery, copied onto the order; null when the product has no policy yet
   returns: ProductReturns | null;
+  // The customer's own design printed on it, whose printing is in price and mrp; null for a plain piece
+  design: DesignView | null;
+  // Pieces of this size left in the shop; null when the product's stock isn't counted
+  stockLeft: number | null;
+  // Why it can't be ordered in this quantity: fewer are left than the cart has of this size. null when it can.
+  stockProblem: string | null;
 };
 
 // What shipping costs for these items: each product's shipping fee, counted once however many
@@ -52,10 +63,15 @@ export function shippingFor(items: { productId: string; shippingFee: number }[])
   return [...fees.values()].reduce((total, fee) => total + fee, 0);
 }
 
-// An item that can't be bought any more: the product was taken down, or no longer comes in that size
+// An item that can't be bought any more: the product was taken down, or no longer comes in that size,
+// or can't be printed with the customer's design any more, or can't be bought plain
 export type UnavailableItemView = {
   productId: string;
   size: string;
+  // The design's id, for a custom print; null for a plain piece
+  design: string | null;
   // null when the product is gone altogether
   name: string | null;
+  // Why, when it's more than the product or size being gone
+  reason: string | null;
 };

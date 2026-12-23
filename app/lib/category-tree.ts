@@ -42,7 +42,9 @@ export const CATEGORY_ROUTE = "/category";
 
 // Top items can't use the address of one of the site's own pages, or they'd hide it.
 // Add a new top-level page of the site here.
-export const RESERVED_TOP_LEVEL_SLUGS = new Set(["account", "api", "cart", "category", "help", "login", "product", "search", "v1"]);
+export const RESERVED_TOP_LEVEL_SLUGS = new Set([
+  "account", "api", "cart", "category", "checkout", "help", "login", "policies", "product", "search", "unsubscribe", "v1",
+]);
 
 // A category as it's saved in the database
 export type CategoryRow = {

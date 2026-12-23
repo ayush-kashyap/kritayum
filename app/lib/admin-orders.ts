@@ -1,6 +1,8 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { Types } from "mongoose";
 import { requireDatabase } from "@/app/lib/db";
+import { emailOrderStepLater, emailShopCancelledLater, type StepEmail } from "@/app/lib/order-emails";
 import {
   ORDER_STEPS,
   STEP_DATE_FIELDS,
@@ -11,6 +13,8 @@ import {
   type RefundStatus,
 } from "@/app/lib/order-rules";
 import { currentProductsFor, PLACED, toOrderView, VIEW_FIELDS, type OrderRow } from "@/app/lib/orders";
+import { hasShipment, type Shipment } from "@/app/lib/shipment";
+import { giveBackOrderStock, showStockNow } from "@/app/lib/stock-moves";
 import { OrderModel } from "@/app/models/order";
 import { UserModel } from "@/app/models/user";
 
@@ -52,9 +56,11 @@ export type AdminOrderRow = {
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// Orders matching what was typed: the number, or the customer's name, mobile number or email
+// Orders matching what was typed: the number, the customer's name, mobile number or email, or the
+// coupon code used
 async function searchQuery(search: string) {
   const words = escapeRegex(search);
+  const code = search.replace(/\s+/g, "").toUpperCase();
   const digits = search.replace(/\D/g, "");
   const users = await UserModel.find({ $or: [{ email: { $regex: words, $options: "i" } }, { name: { $regex: words, $options: "i" } }] }, { _id: 1 })
     .limit(200)
@@ -62,7 +68,9 @@ async function searchQuery(search: string) {
   return {
     $or: [
       { number: { $regex: `^${words}`, $options: "i" } },
+      ...(code ? [{ "coupon.code": code }] : []),
       { "address.fullName": { $regex: words, $options: "i" } },
+      ...(code ? [{ "shipment.trackingNumber": { $regex: `^${escapeRegex(search.trim())}`, $options: "i" } }] : []),
       ...(digits.length >= 4 ? [{ "address.phone": { $regex: escapeRegex(digits.slice(-10)) } }] : []),
       ...(users.length > 0 ? [{ user: { $in: users.map((user) => user._id) } }] : []),
     ],
@@ -177,10 +185,22 @@ export type AdminChange = { result: "done" } | { result: "problem"; status: numb
 const problem = (status: number, reason: string, error: string): AdminChange => ({ result: "problem", status, reason, error });
 const CHANGED = problem(409, "status-changed", "This order changed since the page opened. Reload it and try again.");
 
+// The steps the customer is emailed about when the shop moves their order forward to them
+const EMAILED_STEPS = new Set<OrderStep>(["shipped", "out-for-delivery", "delivered"]);
+
+// The shipment as saved: left out when there's nothing in it
+const shipmentChange = (shipment: Shipment) =>
+  hasShipment(shipment) ? { $set: { shipment: Object.fromEntries(Object.entries(shipment).filter(([, value]) => value)) } } : { $unset: { shipment: "" } };
+
 // Moves an order to a step, forwards or back. Steps passed on the way get today's date if they had
 // none; going back clears the later steps' dates. from is the status the page showed, so two people
-// (or the customer cancelling) can't overwrite each other.
-export async function setOrderStatus(number: string, { from, to }: { from: OrderStep; to: OrderStep }): Promise<AdminChange> {
+// (or the customer cancelling) can't overwrite each other. shipment, given when it ships, saves the
+// courier details with the move. Moving forward to shipped, out for delivery or delivered emails the
+// customer about that step (only the last, when it skips steps).
+export async function setOrderStatus(
+  number: string,
+  { from, to, shipment }: { from: OrderStep; to: OrderStep; shipment?: Shipment },
+): Promise<AdminChange> {
   await requireDatabase();
   const order = await OrderModel.findOne({ number, status: PLACED }, { status: 1, tracking: 1 }).lean();
   if (!order) return problem(404, "not-found", "There's no order with that number.");
@@ -191,6 +211,11 @@ export async function setOrderStatus(number: string, { from, to }: { from: Order
   const target = ORDER_STEPS.indexOf(to);
   const set: Record<string, unknown> = { status: to };
   const unset: Record<string, ""> = {};
+  if (shipment && target >= ORDER_STEPS.indexOf("shipped")) {
+    const change = shipmentChange(shipment);
+    if ("$set" in change) Object.assign(set, change.$set);
+    else Object.assign(unset, change.$unset);
+  }
   for (const [step, field] of Object.entries(STEP_DATE_FIELDS) as [OrderStep, string][]) {
     if (ORDER_STEPS.indexOf(step) <= target) {
       if (!order.tracking?.[field as keyof typeof order.tracking]) set[`tracking.${field}`] = now;
@@ -202,7 +227,34 @@ export async function setOrderStatus(number: string, { from, to }: { from: Order
     { _id: order._id, status: from },
     { $set: set, ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}) },
   );
-  return saved.modifiedCount === 0 ? CHANGED : { result: "done" };
+  if (saved.modifiedCount === 0) return CHANGED;
+  if (target > ORDER_STEPS.indexOf(from) && EMAILED_STEPS.has(to)) {
+    // Sent once for each time it reaches the step: its date is new each time
+    const field = STEP_DATE_FIELDS[to as keyof typeof STEP_DATE_FIELDS];
+    const reached = (order.tracking?.[field as keyof typeof order.tracking] as Date | undefined) ?? now;
+    await emailOrderStepLater({ _id: order._id, number }, to as StepEmail, `${to}-${number}-${reached.getTime()}`);
+  }
+  return { result: "done" };
+}
+
+// Saves the courier details of an order not cancelled. notify emails them to the customer when the
+// order is on its way (shipped or out for delivery); the same details are only emailed once.
+export async function saveShipment(number: string, { shipment, notify }: { shipment: Shipment; notify: boolean }): Promise<AdminChange> {
+  await requireDatabase();
+  const order = await OrderModel.findOneAndUpdate({ number, status: { $in: [...ORDER_STEPS] } }, shipmentChange(shipment), {
+    projection: { status: 1 },
+  }).lean();
+  if (!order) {
+    const exists = await OrderModel.exists({ number, status: PLACED });
+    return exists
+      ? problem(409, "cancelled", "This order was cancelled, so its courier details can't change. Reload the page.")
+      : problem(404, "not-found", "There's no order with that number.");
+  }
+  if (notify && hasShipment(shipment) && (order.status === "shipped" || order.status === "out-for-delivery")) {
+    const details = createHash("sha256").update(JSON.stringify(shipment)).digest("base64url").slice(0, 16);
+    await emailOrderStepLater({ _id: order._id, number }, "tracking", `tracking-${number}-${details}`);
+  }
+  return { result: "done" };
 }
 
 // The shop cancels an order before delivery, like when it can't be fulfilled: no charge, and an
@@ -224,7 +276,11 @@ export async function cancelOrderByShop(number: string, { from, reason }: { from
       },
     },
   );
-  return saved.modifiedCount === 0 ? CHANGED : { result: "done" };
+  if (saved.modifiedCount === 0) return CHANGED;
+  // What it took from the stock goes back
+  showStockNow(await giveBackOrderStock(order._id));
+  await emailShopCancelledLater({ _id: order._id, number });
+  return { result: "done" };
 }
 
 // Notes that a cancelled order's refund was paid
