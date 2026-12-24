@@ -9,7 +9,7 @@ import {
   textButtonClass,
 } from "@/app/components/forms/styles";
 import SubmitButton from "@/app/components/forms/submit-button";
-import { GENERIC_ERROR, type ApiData } from "@/app/lib/api-client";
+import { countdownText, GENERIC_ERROR, wrongCodeText, type ApiData } from "@/app/lib/api-client";
 
 type ApiResult = { status: number; data: ApiData };
 
@@ -36,7 +36,7 @@ export default function VerifyCodeForm({
   sentTo: string;
   notice?: string | null;
   resendInSeconds?: number;
-  // How many more codes the network can ask for in a row before it's blocked (lib/code-guard.ts)
+  // How many more codes can be asked for today
   codesLeft?: number | null;
   resend: () => Promise<ApiResult>;
   verify: (code: string) => Promise<ApiResult>;
@@ -54,6 +54,10 @@ export default function VerifyCodeForm({
   const [resendIn, setResendIn] = useState(resendInSeconds);
   const [codesLeft, setCodesLeft] = useState<number | null>(firstCodesLeft);
   const noMoreCodes = codesLeft === 0;
+  // Seconds until codes can be entered again, after 5 tries in half an hour
+  const [lockedFor, setLockedFor] = useState(0);
+  // Codes already turned down, so typing one again doesn't ask the server again
+  const rejectedCodes = useRef(new Set<string>());
   const inputRef = useRef<HTMLInputElement>(null);
   const errorId = `${id}-error`;
 
@@ -63,6 +67,12 @@ export default function VerifyCodeForm({
     return () => clearTimeout(timer);
   }, [resendIn]);
 
+  useEffect(() => {
+    if (lockedFor <= 0) return;
+    const timer = setTimeout(() => setLockedFor((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [lockedFor]);
+
   function clearForRetry(message: string) {
     setCode("");
     setInvalid(true);
@@ -71,6 +81,12 @@ export default function VerifyCodeForm({
   }
 
   async function check(codeToCheck: string) {
+    // Entering is paused, or this code was already turned down: nothing to ask the server
+    if (lockedFor > 0) return;
+    if (rejectedCodes.current.has(codeToCheck)) {
+      clearForRetry("You already tried that code. Enter the one from the newest email.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -82,19 +98,18 @@ export default function VerifyCodeForm({
     }
     setBusy(false);
     if (data.reason === "wrong-code" && data.triesLeft !== undefined) {
-      clearForRetry(
-        data.triesLeft > 0
-          ? `That code isn't right. You have ${data.triesLeft} ${data.triesLeft === 1 ? "try" : "tries"} left.`
-          : "That code isn't right, and it can't be used again. Send a new code.",
-      );
+      rejectedCodes.current.add(codeToCheck);
+      if (data.retryAfterSeconds) setLockedFor(data.retryAfterSeconds);
+      clearForRetry(wrongCodeText(data));
       return;
     }
     if (data.reason === "expired-code") {
       clearForRetry("That code has expired or was already used. Send a new code to continue.");
       return;
     }
-    // Too many wrong codes for this email today: the message says how long to wait
+    // Codes were entered too many times just now: the message says how long to wait
     if (data.reason === "too-many-tries" && data.error) {
+      if (data.retryAfterSeconds) setLockedFor(data.retryAfterSeconds);
       clearForRetry(data.error);
       return;
     }
@@ -108,6 +123,7 @@ export default function VerifyCodeForm({
     const { status, data } = await resend();
     setBusy(false);
     if (status === 200) {
+      rejectedCodes.current.clear();
       setCode("");
       setInvalid(false);
       // Each resend waits twice as long as the one before
@@ -118,7 +134,7 @@ export default function VerifyCodeForm({
       return;
     }
     if (status === 429 && data.retryAfterSeconds) setResendIn(data.retryAfterSeconds);
-    if (status === 403 && data.reason === "blocked") setCodesLeft(0);
+    if (status === 429 && data.reason === "daily-limit") setCodesLeft(0);
     setError(data.error ?? GENERIC_ERROR);
   }
 
@@ -149,7 +165,7 @@ export default function VerifyCodeForm({
           value={code}
           onChange={changeCode}
           invalid={invalid}
-          readOnly={busy}
+          readOnly={busy || lockedFor > 0}
           inputRef={inputRef}
           describedBy={error ? errorId : undefined}
         />
@@ -164,11 +180,12 @@ export default function VerifyCodeForm({
           {notice}
         </p>
       )}
+      {lockedFor > 0 && <p className="mt-2 text-sm font-bold text-foreground/80">You can enter a code again in {countdownText(lockedFor)}.</p>}
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <SubmitButton
           busy={busy}
           busyLabel={busyLabel}
-          disabled={code.length !== CODE_LENGTH}
+          disabled={code.length !== CODE_LENGTH || lockedFor > 0}
           className={danger ? dangerButtonClass : primaryButtonClass}
         >
           {submitLabel}
@@ -178,7 +195,7 @@ export default function VerifyCodeForm({
         </button>
       </div>
       {noMoreCodes ? (
-        <p className="mt-4 text-sm text-foreground/70">That was the last code we can send for now. Check your spam folder if it hasn&apos;t arrived.</p>
+        <p className="mt-4 text-sm text-foreground/70">That was the last code we can send today. Check your spam folder if it hasn&apos;t arrived.</p>
       ) : (
         <button
           type="button"

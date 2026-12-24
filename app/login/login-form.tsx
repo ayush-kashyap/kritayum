@@ -13,7 +13,7 @@ import {
   textButtonClass,
 } from "@/app/components/forms/styles";
 import SubmitButton from "@/app/components/forms/submit-button";
-import { GENERIC_ERROR, sendJson, today, type ApiData } from "@/app/lib/api-client";
+import { countdownText, GENERIC_ERROR, sendJson, today, wrongCodeText, type ApiData } from "@/app/lib/api-client";
 import { PASSWORD_MIN, passwordProblem } from "@/app/lib/password-rules";
 import { SUPPORT_EMAIL } from "@/app/lib/site";
 
@@ -58,20 +58,30 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
   // Signed in and on the way to returnPath: the form stays busy until the page changes
   const [leaving, setLeaving] = useState(false);
   const [resendIn, setResendIn] = useState(0);
-  // How many more codes this network can ask for in a row: asking for one more than that blocks it
+  // How many more codes can be asked for today, and whether today's are all used
   const [codesLeft, setCodesLeft] = useState<number | null>(null);
-  const [blocked, setBlocked] = useState(false);
+  const [dailyLimit, setDailyLimit] = useState(false);
+  // Seconds until codes can be entered again, after 5 tries in half an hour
+  const [codeLockedFor, setCodeLockedFor] = useState(0);
+  // Codes already turned down, so typing one again doesn't ask the server again
+  const rejectedCodes = useRef(new Set<string>());
   // Which address the last code went to, so a "wait" for that address goes on to the code
   const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   const codeInputRef = useRef<HTMLInputElement>(null);
   const working = busy || leaving;
-  const noMoreCodes = blocked || codesLeft === 0;
+  const noMoreCodes = dailyLimit || codesLeft === 0;
 
   useEffect(() => {
     if (resendIn <= 0) return;
     const timer = setTimeout(() => setResendIn((seconds) => seconds - 1), 1000);
     return () => clearTimeout(timer);
   }, [resendIn]);
+
+  useEffect(() => {
+    if (codeLockedFor <= 0) return;
+    const timer = setTimeout(() => setCodeLockedFor((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [codeLockedFor]);
 
   function clearFieldError(field: Field) {
     setFieldErrors((errors) => ({ ...errors, [field]: undefined }));
@@ -124,6 +134,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
     const sentTo = email.trim().toLowerCase();
     if (status === 200) {
       setCodeSentTo(sentTo);
+      rejectedCodes.current.clear();
       setStep("code");
       setCode("");
       setCodeInvalid(false);
@@ -133,7 +144,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
       return;
     }
     if (status === 429 && data.retryAfterSeconds) setResendIn(data.retryAfterSeconds);
-    if (status === 403 && data.reason === "blocked") setBlocked(true);
+    if (status === 429 && data.reason === "daily-limit") setDailyLimit(true);
     // A code went to this address moments ago and still works, so the customer can enter that one
     if (status === 429 && data.reason === "wait" && data.codeSent && codeSentTo === sentTo) {
       setStep("code");
@@ -162,7 +173,15 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
   }
 
   async function verifyCode(finish: "check" | "profile" | "password", codeToCheck = code) {
-    if (finish !== "check") {
+    if (finish === "check") {
+      // Entering is paused, or this code was already turned down: nothing to ask the server
+      if (codeLockedFor > 0) return;
+      if (rejectedCodes.current.has(codeToCheck)) {
+        resetCode();
+        setError("You already tried that code. Enter the one from the newest email.");
+        return;
+      }
+    } else {
       const errors = passwordFieldErrors();
       if (Object.keys(errors).length > 0) {
         setFieldErrors(errors);
@@ -197,19 +216,18 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
       return;
     }
     if (data.reason === "wrong-code" && data.triesLeft !== undefined) {
+      rejectedCodes.current.add(codeToCheck);
       setStep("code");
       resetCode();
-      setError(
-        data.triesLeft > 0
-          ? `That code isn't right. You have ${data.triesLeft} ${data.triesLeft === 1 ? "try" : "tries"} left.`
-          : "That code isn't right, and it can't be used again. Send a new code.",
-      );
+      if (data.retryAfterSeconds) setCodeLockedFor(data.retryAfterSeconds);
+      setError(wrongCodeText(data));
       return;
     }
-    // Too many wrong codes for this email today: the message says how long to wait
+    // Codes were entered too many times just now: the message says how long to wait
     if (data.reason === "too-many-tries") {
       setStep("code");
       resetCode();
+      if (data.retryAfterSeconds) setCodeLockedFor(data.retryAfterSeconds);
     }
     setError(data.error ?? GENERIC_ERROR);
   }
@@ -285,7 +303,12 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
         required
         autoFocus={autoFocus}
         value={email}
-        onChange={(event) => setEmail(event.target.value)}
+        onChange={(event) => {
+          setEmail(event.target.value);
+          // Another address may still have codes left today (this device's own limit still applies)
+          setDailyLimit(false);
+          setCodesLeft(null);
+        }}
       />
     </>
   );
@@ -331,7 +354,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
           {messages}
           {noMoreCodes && !error && (
             <p role="status" className="mt-4 text-center text-sm text-destructive">
-              We can&apos;t send any more codes to your network for now. Write to {SUPPORT_EMAIL} if you need help.
+              You&apos;ve had the most codes we send in a day. Try again tomorrow, or write to {SUPPORT_EMAIL}.
             </p>
           )}
           <SubmitButton busy={busy} busyLabel="Sending code…" disabled={noMoreCodes} className={submitClass}>
@@ -362,23 +385,28 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
               value={code}
               onChange={changeCode}
               invalid={codeInvalid}
-              readOnly={working}
+              readOnly={working || codeLockedFor > 0}
               inputRef={codeInputRef}
               describedBy={error ? "login-error" : undefined}
             />
           </div>
           {messages}
+          {codeLockedFor > 0 && (
+            <p className="mt-2 text-center text-sm font-bold text-foreground/80" aria-live="off">
+              You can enter a code again in {countdownText(codeLockedFor)}.
+            </p>
+          )}
           <SubmitButton
             busy={working}
             busyLabel={leaving ? "Signing you in…" : "Checking…"}
-            disabled={code.length !== CODE_LENGTH}
+            disabled={code.length !== CODE_LENGTH || codeLockedFor > 0}
             className={submitClass}
           >
             Continue
           </SubmitButton>
           <div className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
             {noMoreCodes ? (
-              <span className="text-foreground/70">That was the last code we can send for now.</span>
+              <span className="text-foreground/70">That was the last code we can send today.</span>
             ) : (
               <button
                 type="button"
@@ -395,7 +423,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
           </div>
           {codesLeft !== null && codesLeft > 0 && codesLeft <= 2 && (
             <p className="mt-3 text-sm text-foreground/70">
-              You can ask for {codesLeft} more {codesLeft === 1 ? "code" : "codes"} from this network. Each one takes longer to send.
+              You can ask for {codesLeft} more {codesLeft === 1 ? "code" : "codes"} today. Each one takes longer to send.
             </p>
           )}
           {noMoreCodes && (

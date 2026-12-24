@@ -3,8 +3,7 @@ import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { requireDatabase, isDuplicateKeyError } from "@/app/lib/db";
 import type { CodePurpose } from "@/app/lib/emails/login-code-email";
 import { sendLoginCodeEmail } from "@/app/lib/mail";
-import { clearCodeStreak, releaseCodeSend, reserveCodeSend } from "@/app/lib/code-guard";
-import { LIMITS, takeRateLimit, type Limit } from "@/app/lib/rate-limit";
+import { LIMITS, peekRateLimit, takeRateLimits, type Limit } from "@/app/lib/rate-limit";
 import { LoginCodeModel } from "@/app/models/login-code";
 import { EMAIL_PATTERN, UserModel } from "@/app/models/user";
 
@@ -24,45 +23,111 @@ function hashCode(email: string, code: string) {
 }
 
 export type SendResult =
-  // resendInSeconds before another code can be asked for; codesLeft before the network is blocked
+  // resendInSeconds before another code can be asked for; codesLeft that can be today
   | { sent: true; resendInSeconds: number; codesLeft: number }
-  // codeSent: this address already has a code it can use, so the form can go on to it
-  | { sent: false; reason: "wait" | "too-many" | "blocked"; retryAfterSeconds: number; codeSent: boolean };
+  // wait: the resend wait; too-many: 3 in 5 minutes; daily: 6 today. codeSent: this address
+  // already has a code it can use, so the form can go on to it.
+  | { sent: false; reason: "wait" | "too-many" | "daily"; retryAfterSeconds: number; codeSent: boolean };
 
-const take = (rule: Limit, key: string) => takeRateLimit(rule.action, key, rule.limit, rule.windowMs);
+// Who's asking: their device and network (rate-limit.ts limitKeys), and the signed-in account
+// asking for a code for itself
+export type CodeRequester = { device: string; network: string; account?: string };
 
-// Emails a code. The limits on sending are per network (lib/code-guard.ts), not per email
-// address, so asking for codes to someone else's address can't stop them getting theirs.
-// Codes for every purpose share one record per address: any code proves the same thing, that
-// whoever enters it can read that inbox. name greets the customer; by default it's the name on
-// the account that uses this email. "sign-in" picks the wording for the account (see CodePurpose).
+const DAY = 24 * 60 * MINUTE;
+const FIRST_WAIT_SECONDS = 60;
+
+// The wait after the nth code in a row to an address: a minute after the first, twice as long after
+// each one since (1, 2, 4, 8, 16 minutes)
+export const waitAfter = (streak: number) => FIRST_WAIT_SECONDS * 2 ** Math.max(0, streak - 1);
+
+const DAILY_SEND_LIMITS: Limit[] = [LIMITS.codeSendsPerDeviceDaily, LIMITS.codeSendsPerEmailDaily, LIMITS.codeSendsPerAccountDaily];
+
+// Seconds until another code could go out, when one of the request's daily limits is used up;
+// 0 when none is. Only looks: nothing is counted.
+async function dailyWait(email: string, from: CodeRequester) {
+  const checks: [Limit, string][] = [
+    [LIMITS.codeSendsPerDeviceDaily, from.device],
+    [LIMITS.codeSendsPerEmailDaily, email],
+    ...(from.account ? ([[LIMITS.codeSendsPerAccountDaily, from.account]] as [Limit, string][]) : []),
+  ];
+  const left = await Promise.all(checks.map(([rule, key]) => peekRateLimit(rule, key)));
+  return Math.max(0, ...left.filter(({ remaining }) => remaining === 0).map(({ freeInSeconds }) => freeInSeconds));
+}
+
+// Emails a code. Limited per device, per email address and per signed-in account (3 in 5 minutes,
+// 6 a day; see LIMITS), never just per network, so people sharing one don't use up each other's
+// codes. Each code to an address waits twice as long as the one before, until a right code is
+// entered or a day passes. Codes for every purpose share one record per address: any code proves
+// the same thing, that whoever enters it can read that inbox. name greets the customer; by default
+// it's the name on the account that uses this email. "sign-in" picks the wording for the account
+// (see CodePurpose).
 export async function sendLoginCode(
   email: string,
-  { purpose = "sign-in", name, network }: { purpose?: CodePurpose; name?: string; network: string },
+  { purpose = "sign-in", name, from }: { purpose?: CodePurpose; name?: string; from: CodeRequester },
 ): Promise<SendResult> {
   await requireDatabase();
   const existing = await LoginCodeModel.findOne({ email }).lean();
+  const now = Date.now();
   const usable = Boolean(
-    existing?.codeHash && existing.expiresAt && existing.expiresAt.getTime() > Date.now() && (existing.wrongTries ?? 0) < MAX_WRONG_TRIES,
+    existing?.codeHash && existing.expiresAt && existing.expiresAt.getTime() > now && (existing.wrongTries ?? 0) < MAX_WRONG_TRIES,
   );
 
-  const check = await reserveCodeSend(network);
-  if (!check.allowed) return { sent: false, reason: check.reason, retryAfterSeconds: check.retryAfterSeconds, codeSent: usable };
+  // Asking again before the wait is up doesn't count against any limit
+  const lastSentAt = existing?.lastSentAt?.getTime();
+  const streak = lastSentAt && now - lastSentAt < DAY ? (existing?.sendStreak ?? 0) : 0;
+  if (streak > 0 && lastSentAt) {
+    const waitSeconds = Math.ceil((lastSentAt + waitAfter(streak) * 1000 - now) / 1000);
+    if (waitSeconds > 0) {
+      // When today's codes are used up too, says so now rather than after a wait that leads nowhere
+      const daily = await dailyWait(email, from);
+      if (daily > 0) return { sent: false, reason: "daily", retryAfterSeconds: Math.max(daily, waitSeconds), codeSent: usable };
+      return { sent: false, reason: "wait", retryAfterSeconds: waitSeconds, codeSent: usable };
+    }
+  }
 
-  const now = Date.now();
+  const checks: [Limit, string][] = [
+    [LIMITS.codeSendsPerDevice, from.device],
+    [LIMITS.codeSendsPerDeviceDaily, from.device],
+    [LIMITS.codeSendsPerEmail, email],
+    [LIMITS.codeSendsPerEmailDaily, email],
+    [LIMITS.codeSendsPerIp, from.network],
+    ...(from.account
+      ? ([
+          [LIMITS.codeSendsPerAccount, from.account],
+          [LIMITS.codeSendsPerAccountDaily, from.account],
+        ] as [Limit, string][])
+      : []),
+  ];
+  const limit = await takeRateLimits(checks);
+  if (!limit.allowed) {
+    const daily = limit.refused.some((rule) => DAILY_SEND_LIMITS.includes(rule));
+    return { sent: false, reason: daily ? "daily" : "too-many", retryAfterSeconds: limit.retryAfterSeconds, codeSent: usable };
+  }
+  const codesLeft = Math.min(...checks.flatMap(([rule], index) => (DAILY_SEND_LIMITS.includes(rule) ? [limit.left[index].remaining] : [])));
+
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+  const sentAt = new Date(now);
   const expiresAt = new Date(now + CODE_VALID_MINUTES * MINUTE);
-  const fields = { codeHash: hashCode(email, code), expiresAt, wrongTries: 0, sentAt: new Date(now), purgeAt: expiresAt };
+  const fields = {
+    codeHash: hashCode(email, code),
+    expiresAt,
+    wrongTries: 0,
+    sentAt,
+    lastSentAt: sentAt,
+    sendStreak: streak + 1,
+    // Kept for a day, for the wait between codes; the code itself stops working when it expires
+    purgeAt: new Date(now + DAY),
+  };
 
   // Writes only if no other request sent a code to this address since the read above, so two quick
   // clicks send one email
   const busy = async (): Promise<SendResult> => {
-    await releaseCodeSend(check.reservation);
-    return { sent: false, reason: "wait", retryAfterSeconds: check.waitSeconds, codeSent: true };
+    await limit.giveBack();
+    return { sent: false, reason: "wait", retryAfterSeconds: FIRST_WAIT_SECONDS, codeSent: true };
   };
   if (existing) {
     const { modifiedCount } = await LoginCodeModel.updateOne(
-      { _id: existing._id, sentAt: existing.sentAt ?? null },
+      { _id: existing._id, sentAt: existing.sentAt ?? null, lastSentAt: existing.lastSentAt ?? null },
       { $set: fields },
     );
     if (modifiedCount === 0) return busy();
@@ -71,7 +136,7 @@ export async function sendLoginCode(
       await LoginCodeModel.create({ email, ...fields });
     } catch (error) {
       if (isDuplicateKeyError(error)) return busy();
-      await releaseCodeSend(check.reservation);
+      await limit.giveBack();
       throw error;
     }
   }
@@ -84,31 +149,44 @@ export async function sendLoginCode(
     await sendLoginCodeEmail(email, code, CODE_VALID_MINUTES, { name: name ?? account?.name, purpose: wording });
   } catch (error) {
     // The email never went out, so the customer shouldn't have to wait or lose one of their codes
-    await LoginCodeModel.updateOne({ email, codeHash: fields.codeHash }, { $unset: { codeHash: 1, expiresAt: 1, sentAt: 1 } });
-    await releaseCodeSend(check.reservation);
+    await LoginCodeModel.updateOne(
+      { email, codeHash: fields.codeHash },
+      {
+        $unset: { codeHash: 1, expiresAt: 1, sentAt: 1 },
+        $set: { sendStreak: existing?.sendStreak ?? 0, ...(existing?.lastSentAt ? { lastSentAt: existing.lastSentAt } : {}) },
+      },
+    );
+    await limit.giveBack();
     throw error;
   }
-  return { sent: true, resendInSeconds: check.waitSeconds, codesLeft: check.codesLeft };
+  return { sent: true, resendInSeconds: waitAfter(streak + 1), codesLeft };
 }
 
 export type CheckResult =
   | { result: "valid"; codeHash: string }
-  | { result: "wrong"; triesLeft: number }
+  // triesLeft: before the code stops working, or before the half-hour limit, whichever is sooner.
+  // retryAfterSeconds: when codes can be entered again, once the limit is used up.
+  | { result: "wrong"; triesLeft: number; retryAfterSeconds?: number }
   // Covers codes that ran out of time, were already used or had too many wrong tries
   | { result: "expired" }
-  // Too many wrong codes for this email address today, across all its codes
+  // Too many codes entered from this device or for this address just now
   | { result: "locked"; retryAfterSeconds: number };
 
-// network is where the code was entered from: a right code there starts its row of codes again
-export async function checkLoginCode(email: string, code: string, { network }: { network?: string } = {}): Promise<CheckResult> {
+// Checks a code entered from a device: 5 tries in half an hour per device and per address (see
+// LIMITS), counted before comparing so guesses sent together can't get past them, and given back
+// when the code is right or there's no code to guess.
+export async function checkLoginCode(email: string, code: string, from: { device: string; network: string }): Promise<CheckResult> {
   await requireDatabase();
-  // Each code allows 5 wrong tries, and new codes keep coming, so the address also has a daily
-  // limit of wrong codes: guessing one would take hundreds of years. Counted before comparing, like
-  // the code's own tries, and given back when the code is right or there's no code to guess.
-  const guess = await take(LIMITS.wrongCodesPerEmailDaily, email);
-  if (!guess.allowed) return { result: "locked", retryAfterSeconds: guess.retryAfterSeconds };
+  const checks: [Limit, string][] = [
+    [LIMITS.codeChecksPerDevice, from.device],
+    [LIMITS.codeChecksPerEmail, email],
+    [LIMITS.wrongCodesPerEmailDaily, email],
+    [LIMITS.codeChecksPerIp, from.network],
+  ];
+  const limit = await takeRateLimits(checks);
+  if (!limit.allowed) return { result: "locked", retryAfterSeconds: limit.retryAfterSeconds };
 
-  // Counts the try before comparing, so guesses sent in parallel can't get past the limit
+  // Counts the try against the code before comparing, so guesses sent in parallel can't get past it
   const record = await LoginCodeModel.findOneAndUpdate(
     {
       email,
@@ -120,7 +198,7 @@ export async function checkLoginCode(email: string, code: string, { network }: {
     { returnDocument: "after" },
   ).lean();
   if (!record?.codeHash) {
-    await guess.giveBack();
+    await limit.giveBack();
     return { result: "expired" };
   }
 
@@ -128,13 +206,19 @@ export async function checkLoginCode(email: string, code: string, { network }: {
     Buffer.from(record.codeHash, "hex"),
     Buffer.from(hashCode(email, code), "hex"),
   );
-  if (!matches) return { result: "wrong", triesLeft: MAX_WRONG_TRIES - record.wrongTries };
+  if (!matches) {
+    // The device, address and daily limits: the safety net against bots isn't the customer's to see
+    const left = limit.left.slice(0, 3);
+    const checksLeft = Math.min(...left.map(({ remaining }) => remaining));
+    const triesLeft = Math.min(MAX_WRONG_TRIES - record.wrongTries, checksLeft);
+    if (checksLeft > 0) return { result: "wrong", triesLeft };
+    return { result: "wrong", triesLeft, retryAfterSeconds: Math.max(...left.map(({ freeInSeconds }) => freeInSeconds)) };
+  }
 
-  // A right code isn't a wrong try, so give it back
+  // A right code isn't a wrong try, and starts the address's row of codes again
   await Promise.all([
-    LoginCodeModel.updateOne({ _id: record._id }, { $inc: { wrongTries: -1 } }),
-    guess.giveBack(),
-    network ? clearCodeStreak(network) : undefined,
+    LoginCodeModel.updateOne({ _id: record._id }, { $inc: { wrongTries: -1 }, $set: { sendStreak: 0 } }),
+    limit.giveBack(),
   ]);
   return { result: "valid", codeHash: record.codeHash };
 }

@@ -42,12 +42,12 @@ const TOPICS: Topic[] = [
       {
         question: "I didn't get my code",
         answer:
-          "Check your spam or promotions folder, and make sure the email address is spelled correctly. You can ask for a new code after a minute, and each time after that you wait twice as long (2 minutes, then 4, and so on), up to 3 codes in 5 minutes from your network. After 6 codes in a row, asking again stops your network from getting codes; you can still sign in with your password, or write to us to lift it. Always use the latest code you received.",
+          "Check your spam or promotions folder, and make sure the email address is spelled correctly. You can ask for a new code after a minute, and each time after that you wait twice as long (2 minutes, then 4, and so on). We send at most 3 codes in 5 minutes and 6 a day, to each device and email address, so others on your Wi-Fi or mobile network can't use up yours. Always use the latest code you received.",
       },
       {
         question: "My code doesn't work",
         answer:
-          "Codes expire after 10 minutes and stop working after 5 wrong tries. Ask for a new code and enter the one from the newest email.",
+          "Codes expire after 10 minutes and stop working after 5 wrong tries. For your safety, codes can be entered 5 times in half an hour; after that, the page shows how long to wait. Ask for a new code and enter the one from the newest email.",
       },
       {
         question: "How long do I stay signed in?",

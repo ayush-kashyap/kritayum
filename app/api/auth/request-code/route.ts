@@ -1,12 +1,12 @@
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { codeNotSentResponse, codeSentResponse, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { CODE_VALID_MINUTES, normalizeEmail, sendLoginCode } from "@/app/lib/login-code";
-import { ipKey } from "@/app/lib/rate-limit";
+import { limitKeys } from "@/app/lib/rate-limit";
 
 // Emails a 6-digit code, to create an account or to set or reset its password. Works the same for
 // new and existing customers, so this route never reveals whether an email address has an account.
-// Limited per network (lib/code-guard.ts): 3 codes in 5 minutes, a wait that doubles with every
-// resend, and a block for good on the 6th resend in a row.
+// Limited per device and per email address: 3 codes in 5 minutes and 6 a day, with a wait that
+// doubles with every resend (see sendLoginCode).
 export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   if (!email) return Response.json({ error: "Enter a valid email address" }, { status: 400 });
 
   try {
-    const result = await sendLoginCode(email, { network: ipKey(request) });
+    const result = await sendLoginCode(email, { from: await limitKeys(request) });
     if (!result.sent) return codeNotSentResponse(result);
     return codeSentResponse(result, CODE_VALID_MINUTES);
   } catch (error) {

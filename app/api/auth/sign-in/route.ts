@@ -4,13 +4,13 @@ import { readJsonBody, tooManyRequests, unavailableResponse, waitText } from "@/
 import { normalizeEmail } from "@/app/lib/login-code";
 import { verifyPassword } from "@/app/lib/password";
 import { PASSWORD_MAX } from "@/app/lib/password-rules";
-import { ipKey, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
+import { limitKeys, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 import { createSession } from "@/app/lib/session";
 import { UserModel, toPublicUser } from "@/app/models/user";
 
 // Signs in with email and password: { email, password }. A wrong email, a wrong password and an
 // account that has no password yet all get the same answer, in the same time, so this never says
-// whether an address has an account. Limited per network, and per email address for wrong passwords.
+// whether an address has an account. Limited per device, and per email address for wrong passwords.
 export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
@@ -22,9 +22,11 @@ export async function POST(request: Request) {
   }
 
   try {
+    const { device, network } = await limitKeys(request);
     const tries = await takeRateLimits([
-      [LIMITS.passwordTriesPerIp, ipKey(request)],
+      [LIMITS.passwordTriesPerDevice, device],
       [LIMITS.wrongPasswordsPerEmail, email],
+      [LIMITS.passwordTriesPerIp, network],
     ]);
     if (!tries.allowed) {
       const wait = waitText(tries.retryAfterSeconds);

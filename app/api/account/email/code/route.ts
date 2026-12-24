@@ -2,7 +2,7 @@ import { withAccount } from "@/app/lib/account-api";
 import { codeNotSentResponse, codeSentResponse, readJsonBody } from "@/app/lib/http";
 import { CODE_VALID_MINUTES, normalizeEmail, sendLoginCode } from "@/app/lib/login-code";
 import { UserModel } from "@/app/models/user";
-import { accountLimit, ipKey, LIMITS } from "@/app/lib/rate-limit";
+import { accountLimit, limitKeys, LIMITS } from "@/app/lib/rate-limit";
 
 // First step of changing the account's email: a code goes to the new address to prove it's theirs
 export async function POST(request: Request) {
@@ -31,7 +31,8 @@ export async function POST(request: Request) {
       return Response.json({ error, reason: "email-taken", fields: { email: error } }, { status: 409 });
     }
 
-    const result = await sendLoginCode(email, { purpose: "change-email", name: user.name, network: ipKey(request) });
+    const from = { ...(await limitKeys(request)), account: String(user._id) };
+    const result = await sendLoginCode(email, { purpose: "change-email", name: user.name, from });
     if (!result.sent) return codeNotSentResponse(result);
     return codeSentResponse(result, CODE_VALID_MINUTES);
   });

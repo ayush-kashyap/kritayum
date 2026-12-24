@@ -3,14 +3,24 @@ import { isAdminEmail, isAdminPath } from "@/app/lib/admin-access";
 import { isCategoryPath } from "@/app/lib/category-store";
 import { CATEGORY_ROUTE } from "@/app/lib/category-tree";
 import { isDatabaseUnavailable } from "@/app/lib/db";
+import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, isDeviceId, newDeviceId } from "@/app/lib/device-id";
 import { loginPathFor, safeReturnPath } from "@/app/lib/return-path";
 import { findSession, SESSION_COOKIE } from "@/app/lib/session-token";
 import { UserModel } from "@/app/models/user";
 
 // Runs before pages render. For /login, the /account pages and the admin panel it makes real
 // redirects, so the browser never shows the wrong page first. For other pages it finds the
-// category pages.
+// category pages. A browser's first page also gives it its device cookie (lib/device-id.ts), so the
+// limits on codes and sign-in tries count it on its own rather than with its whole network.
 export async function proxy(request: NextRequest) {
+  const response = await route(request);
+  if (!isDeviceId(request.cookies.get(DEVICE_COOKIE)?.value)) {
+    response.cookies.set(DEVICE_COOKIE, newDeviceId(), DEVICE_COOKIE_OPTIONS);
+  }
+  return response;
+}
+
+async function route(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
 
   if (isAdminPath(pathname)) return adminPage(request);

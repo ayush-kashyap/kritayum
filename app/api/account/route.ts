@@ -3,6 +3,7 @@ import { withAccount } from "@/app/lib/account-api";
 import { deleteAccountCart } from "@/app/lib/cart";
 import { codeProblemResponse, readJsonBody } from "@/app/lib/http";
 import { checkLoginCode, consumeLoginCode } from "@/app/lib/login-code";
+import { limitKeys } from "@/app/lib/rate-limit";
 import { SESSION_COOKIE } from "@/app/lib/session-token";
 import { SessionModel } from "@/app/models/session";
 import { UserModel } from "@/app/models/user";
@@ -17,7 +18,7 @@ export async function DELETE(request: Request) {
   if (!/^\d{6}$/.test(code)) return Response.json({ error: "Enter the 6-digit code" }, { status: 400 });
 
   return withAccount(async (user) => {
-    const check = await checkLoginCode(user.email, code);
+    const check = await checkLoginCode(user.email, code, await limitKeys(request));
     if (check.result !== "valid") return codeProblemResponse(check);
     if (!(await consumeLoginCode(user.email, check.codeHash))) return codeProblemResponse({ result: "expired" });
 

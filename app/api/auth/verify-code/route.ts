@@ -1,11 +1,11 @@
 import { Error as MongooseError } from "mongoose";
 import { moveGuestCartToAccount } from "@/app/lib/cart";
 import { isDatabaseUnavailable, isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
-import { codeProblemResponse, readJsonBody, tooManyRequests, unavailableResponse, waitText } from "@/app/lib/http";
+import { codeProblemResponse, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { checkLoginCode, normalizeEmail, consumeLoginCode } from "@/app/lib/login-code";
 import { hashPassword } from "@/app/lib/password";
 import { passwordProblem } from "@/app/lib/password-rules";
-import { ipKey, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
+import { limitKeys } from "@/app/lib/rate-limit";
 import { createSession, endOtherSessions } from "@/app/lib/session";
 import { UserModel, toPublicUser } from "@/app/models/user";
 
@@ -19,8 +19,8 @@ const invalid = (fields: Record<string, string>) =>
 //   and password creates the account and signs it in;
 // - an existing account answers "needs-password" (reset: true when it already has one); sending
 //   the same code again with password sets it, signs out every other device and signs in here.
-// The code stays valid between the two calls. Limited per IP address here, and per email address
-// in checkLoginCode, so codes can't be guessed.
+// The code stays valid between the two calls. Limited per device and per email address in
+// checkLoginCode (5 tries in half an hour), so codes can't be guessed.
 export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
@@ -33,16 +33,7 @@ export async function POST(request: Request) {
   const password = typeof body.password === "string" ? body.password : undefined;
 
   try {
-    const ip = ipKey(request);
-    const limit = await takeRateLimits([
-      [LIMITS.codeChecksPerIp, ip],
-      [LIMITS.codeChecksPerIpDaily, ip],
-    ]);
-    if (!limit.allowed) {
-      const wait = waitText(limit.retryAfterSeconds);
-      return tooManyRequests(limit.retryAfterSeconds, `Too many codes were entered from your network. Try again in ${wait}.`);
-    }
-
+    const from = await limitKeys(request);
     await requireDatabase();
     const existingUser = await UserModel.findOne({ email });
 
@@ -66,7 +57,7 @@ export async function POST(request: Request) {
       return invalid({ password: passwordError });
     }
 
-    const check = await checkLoginCode(email, code, { network: ip });
+    const check = await checkLoginCode(email, code, from);
     if (check.result !== "valid") return codeProblemResponse(check);
 
     // Right code, and more to come: the code stays valid while the customer fills in the rest

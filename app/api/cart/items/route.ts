@@ -3,7 +3,7 @@ import { MAX_QUANTITY } from "@/app/lib/cart-rules";
 import { cartProblemResponse, changeCart, currentStock, designsInCart, findBuyableProduct, withCart } from "@/app/lib/cart";
 import { designPlacesProblem, designProblemResponse, findSameDesign, forgetDesign, isDesignProblem, readDesignInput, saveDesign } from "@/app/lib/designs";
 import { readJsonBody, tooManyRequests, waitText } from "@/app/lib/http";
-import { ipKey, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
+import { limitKeys, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 import { getCurrentUser } from "@/app/lib/session";
 
 // The visitor's cart, item by item. An item is a product in one size, named by productId and size,
@@ -36,10 +36,14 @@ const notForSale = () =>
 
 const saved = (status = 200) => Response.json({ status: "saved" }, { status });
 
-// Counts a cart change against the limit for the visitor's network. Returns the answer to send
+// Counts a cart change against the limit for the visitor's device. Returns the answer to send
 // when it's used up, or null to go ahead.
 async function cartLimit(request: Request) {
-  const limit = await takeRateLimits([[LIMITS.cartChangesPerIp, ipKey(request)]]);
+  const { device, network } = await limitKeys(request);
+  const limit = await takeRateLimits([
+    [LIMITS.cartChangesPerDevice, device],
+    [LIMITS.cartChangesPerIp, network],
+  ]);
   if (limit.allowed) return null;
   return tooManyRequests(limit.retryAfterSeconds, `Your cart changed a lot just now. Try again in ${waitText(limit.retryAfterSeconds)}.`);
 }

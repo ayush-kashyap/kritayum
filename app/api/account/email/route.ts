@@ -2,6 +2,7 @@ import { withAccount } from "@/app/lib/account-api";
 import { isDuplicateKeyError } from "@/app/lib/db";
 import { codeProblemResponse, readJsonBody } from "@/app/lib/http";
 import { checkLoginCode, consumeLoginCode, normalizeEmail } from "@/app/lib/login-code";
+import { limitKeys } from "@/app/lib/rate-limit";
 import { toPublicUser } from "@/app/models/user";
 
 // Second step of changing the account's email: the code sent to the new address confirms it.
@@ -17,7 +18,7 @@ export async function PATCH(request: Request) {
   }
 
   return withAccount(async (user) => {
-    const check = await checkLoginCode(email, code);
+    const check = await checkLoginCode(email, code, await limitKeys(request));
     if (check.result !== "valid") return codeProblemResponse(check);
     if (!(await consumeLoginCode(email, check.codeHash))) return codeProblemResponse({ result: "expired" });
 

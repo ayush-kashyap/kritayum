@@ -1,6 +1,9 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import type { mongo } from "mongoose";
+import { cookies } from "next/headers";
 import { requireDatabase } from "@/app/lib/db";
+import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, isDeviceId, newDeviceId } from "@/app/lib/device-id";
 import { clientIp, tooManyRequests, waitText } from "@/app/lib/http";
 import { RateLimitModel } from "@/app/models/rate-limit";
 
@@ -9,20 +12,31 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 // Every limit on the site, in one place to tune: at most `limit` requests in any `windowMs`.
-// Limits per IP address are loose, because many people can share one (mobile networks in India
-// put whole neighbourhoods behind one address); limits per account or email address are tight.
+// Limits count per device (a browser, by its device cookie: see limitKeys) and per account or email
+// address, so people who share a network (mobile networks in India put whole neighbourhoods behind
+// one address) never use up each other's tries. The "...PerIp" limits are only a safety net against
+// bots, set far above what a busy shared network ever asks for.
 export const LIMITS = {
-  // Sending emailed codes has its own limits, per network, in lib/code-guard.ts: 3 in 5 minutes, a
-  // wait that doubles with each resend, and a block for good on the 6th resend in a row.
-  // Entering a sign-in code, from one IP address, right or wrong
-  codeChecksPerIp: { action: "code-check", limit: 20, windowMs: 10 * MINUTE },
-  codeChecksPerIpDaily: { action: "code-check-day", limit: 100, windowMs: DAY },
-  // Wrong codes for one email address, across all its codes. Each code also stops working
-  // after 5 wrong tries.
+  // Emailing a code (lib/login-code.ts): 3 in 5 minutes and 6 a day, per device, per email address
+  // and per signed-in account. Each resend to an address also waits twice as long as the one before.
+  codeSendsPerDevice: { action: "code-send-device", limit: 3, windowMs: 5 * MINUTE },
+  codeSendsPerDeviceDaily: { action: "code-send-device-day", limit: 6, windowMs: DAY },
+  codeSendsPerEmail: { action: "code-send-email", limit: 3, windowMs: 5 * MINUTE },
+  codeSendsPerEmailDaily: { action: "code-send-email-day", limit: 6, windowMs: DAY },
+  codeSendsPerAccount: { action: "code-send-account", limit: 3, windowMs: 5 * MINUTE },
+  codeSendsPerAccountDaily: { action: "code-send-account-day", limit: 6, windowMs: DAY },
+  codeSendsPerIp: { action: "code-send-ip", limit: 30, windowMs: HOUR },
+  // Entering a code, per device and per email address: 5 in half an hour (a right code is given
+  // back). Each code also stops working after 5 wrong tries, and an address takes at most 10 wrong
+  // codes a day, so guessing one would take hundreds of years.
+  codeChecksPerDevice: { action: "code-check-device", limit: 5, windowMs: 30 * MINUTE },
+  codeChecksPerEmail: { action: "code-check-email", limit: 5, windowMs: 30 * MINUTE },
+  codeChecksPerIp: { action: "code-check-ip", limit: 60, windowMs: 30 * MINUTE },
   wrongCodesPerEmailDaily: { action: "code-wrong", limit: 10, windowMs: DAY },
-  // Signing in with a password: tries from one network, and wrong passwords for one email address
+  // Signing in with a password: tries from one device, and wrong passwords for one email address
   // (a right one is given back). Someone locked out can still reset their password with a code.
-  passwordTriesPerIp: { action: "password-try", limit: 20, windowMs: 10 * MINUTE },
+  passwordTriesPerDevice: { action: "password-try-device", limit: 10, windowMs: 10 * MINUTE },
+  passwordTriesPerIp: { action: "password-try-ip", limit: 60, windowMs: 10 * MINUTE },
   wrongPasswordsPerEmail: { action: "password-wrong", limit: 10, windowMs: HOUR },
   // The current password, when changing it from the Account center
   currentPasswordTriesPerAccount: { action: "password-current", limit: 5, windowMs: 15 * MINUTE },
@@ -42,12 +56,14 @@ export const LIMITS = {
   orderChangesPerAccount: { action: "order-change", limit: 30, windowMs: HOUR },
   // Changing the account's details and saved addresses
   accountEditsPerAccount: { action: "account-edit", limit: 60, windowMs: 10 * MINUTE },
-  // Adding, changing or removing cart items, from one IP address
-  cartChangesPerIp: { action: "cart-change", limit: 120, windowMs: MINUTE },
+  // Adding, changing or removing cart items
+  cartChangesPerDevice: { action: "cart-change-device", limit: 120, windowMs: MINUTE },
+  cartChangesPerIp: { action: "cart-change-ip", limit: 600, windowMs: MINUTE },
   // "Use current location": each one is a paid Google request
-  locationSearchesPerIp: { action: "address-search", limit: 5, windowMs: MINUTE },
-  locationSearchesPerIpDaily: { action: "address-search-day", limit: 100, windowMs: DAY },
+  locationSearchesPerAccount: { action: "address-search-account-minute", limit: 5, windowMs: MINUTE },
   locationSearchesPerAccountDaily: { action: "address-search-account", limit: 30, windowMs: DAY },
+  locationSearchesPerDeviceDaily: { action: "address-search-device", limit: 30, windowMs: DAY },
+  locationSearchesPerIpDaily: { action: "address-search-ip", limit: 300, windowMs: DAY },
   // Upload links for customers' designs
   designUploadsPerAccount: { action: "design-upload", limit: 40, windowMs: HOUR },
   designUploadsPerAccountDaily: { action: "design-upload-day", limit: 150, windowMs: DAY },
@@ -55,17 +71,26 @@ export const LIMITS = {
 
 export type Limit = { action: string; limit: number; windowMs: number };
 
+// How much of a limit is left once a request is counted: requests still allowed in the window, and
+// when the next one will be once none are (0 while some are left)
+export type LimitLeft = { remaining: number; freeInSeconds: number };
+
 export type RateLimitResult =
   // giveBack un-counts the request, for one that turned out not to count, like a right code
-  | { allowed: true; giveBack: () => Promise<void> }
+  | { allowed: true; giveBack: () => Promise<void>; left: LimitLeft }
   | { allowed: false; retryAfterSeconds: number };
+
+// For several limits at once: left and refused list them in the order they were given
+export type RateLimitsResult =
+  | { allowed: true; giveBack: () => Promise<void>; left: LimitLeft[] }
+  | { allowed: false; retryAfterSeconds: number; refused: Limit[] };
 
 // The records as the update below leaves them. Their ids are text, not the usual ObjectIds.
 type RateLimitRecord = { _id: string; hits: Date[]; allowed: boolean; purgeAt: Date };
 
 const records = () => RateLimitModel.collection as unknown as mongo.Collection<RateLimitRecord>;
 
-// Counts one request for `key` (an IP address, account or email address) and says whether it's
+// Counts one request for `key` (a device, network, account or email address) and says whether it's
 // allowed: at most `limit` in any `windowMs`, counted over a sliding window. The check and the
 // count are one atomic update in MongoDB, so requests arriving together can't slip past the
 // limit, and every server instance shares the same count.
@@ -95,11 +120,14 @@ export async function takeRateLimit(action: string, key: string, limit: number, 
   );
 
   if (record?.allowed) {
+    const remaining = Math.max(0, limit - record.hits.length);
+    const oldest = record.hits[0];
     return {
       allowed: true,
       giveBack: async () => {
         await records().updateOne({ _id: id }, { $pull: { hits: now } });
       },
+      left: { remaining, freeInSeconds: remaining > 0 || !oldest ? 0 : Math.max(1, Math.ceil((oldest.getTime() + windowMs - now.getTime()) / 1000)) },
     };
   }
   // The oldest request in the window is the next to leave it
@@ -108,17 +136,43 @@ export async function takeRateLimit(action: string, key: string, limit: number, 
   return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
 }
 
+// How much of a limit is left for `key`, without counting a request
+export async function peekRateLimit(rule: Limit, key: string): Promise<LimitLeft> {
+  await requireDatabase();
+  const now = Date.now();
+  const record = await records().findOne({ _id: `${rule.action}:${key}` }, { projection: { hits: 1 } });
+  const hits = (record?.hits ?? []).filter((hit) => hit.getTime() > now - rule.windowMs);
+  const remaining = Math.max(0, rule.limit - hits.length);
+  const oldest = hits[0];
+  return { remaining, freeInSeconds: remaining > 0 || !oldest ? 0 : Math.max(1, Math.ceil((oldest.getTime() + rule.windowMs - now) / 1000)) };
+}
+
 // Counts one request against several limits at once. When any of them is used up, none of
 // them counts it, and the wait is the longest of those used up.
-export async function takeRateLimits(checks: [Limit, string][]): Promise<RateLimitResult> {
+export async function takeRateLimits(checks: [Limit, string][]): Promise<RateLimitsResult> {
   const results = await Promise.all(checks.map(([rule, key]) => takeRateLimit(rule.action, key, rule.limit, rule.windowMs)));
   const giveBackAll = async () => {
     await Promise.all(results.map((result) => (result.allowed ? result.giveBack() : undefined)));
   };
-  const refused = results.filter((result) => !result.allowed);
-  if (refused.length === 0) return { allowed: true, giveBack: giveBackAll };
+  const waits = results.flatMap((result) => (result.allowed ? [] : [result.retryAfterSeconds]));
+  if (waits.length === 0) {
+    return { allowed: true, giveBack: giveBackAll, left: results.map((result) => (result.allowed ? result.left : { remaining: 0, freeInSeconds: 0 })) };
+  }
   await giveBackAll();
-  return { allowed: false, retryAfterSeconds: Math.max(...refused.map((result) => result.retryAfterSeconds)) };
+  return { allowed: false, retryAfterSeconds: Math.max(...waits), refused: checks.filter((_, index) => !results[index].allowed).map(([rule]) => rule) };
+}
+
+// The keys a request's limits count by: its device, and its network for the safety-net limits.
+// A device is a browser, by the random id in its device cookie (lib/device-id.ts), kept here only
+// as a hash. A request without one (a first visit straight to the API, or a client that doesn't keep
+// cookies) is given one for next time, and until then counts with the rest of its network.
+export async function limitKeys(request: Request): Promise<{ device: string; network: string }> {
+  const network = ipKey(request);
+  const cookieStore = await cookies();
+  const id = cookieStore.get(DEVICE_COOKIE)?.value;
+  if (isDeviceId(id)) return { device: `d:${createHash("sha256").update(id).digest("hex").slice(0, 32)}`, network };
+  cookieStore.set(DEVICE_COOKIE, newDeviceId(), DEVICE_COOKIE_OPTIONS);
+  return { device: `ip:${network}`, network };
 }
 
 // The visitor's network, for limits per IP address. An IPv6 address counts by its first half

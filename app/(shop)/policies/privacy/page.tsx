@@ -26,6 +26,12 @@ const SECTIONS = [
 const STORAGE = [
   { name: "kritayum_session", kind: "Cookie", purpose: "Keeps you signed in.", lasts: "30 days, or until you sign out" },
   { name: "cart", kind: "Cookie", purpose: "Remembers your bag before you sign in.", lasts: "30 days, or until you sign in" },
+  {
+    name: "kritayum_device",
+    kind: "Cookie",
+    purpose: "A random number that keeps limits on codes and sign-in tries to your own browser, so others on your network don't use up yours. It isn't linked to your account.",
+    lasts: "1 year",
+  },
   { name: "theme", kind: "Browser storage", purpose: "Remembers if you chose the light or dark look.", lasts: "Until you clear it" },
 ];
 
@@ -80,8 +86,9 @@ export default async function PrivacyPolicyPage() {
             device&apos;s location is sent to Google to find the address. We don&apos;t keep it.
           </li>
           <li>
-            <b>Technical details:</b> to stop misuse, like guessing passwords or codes or asking for too many codes, we note your IP
-            address and when you made those requests. Your password and sign-in codes are stored only in scrambled (hashed) form.
+            <b>Technical details:</b> to stop misuse, like guessing passwords or codes or asking for too many codes, we note when
+            those requests were made, from which browser (by the random number in the kritayum_device cookie, kept only in scrambled
+            form) and IP address. Your password and sign-in codes are stored only in scrambled (hashed) form.
           </li>
         </PolicyList>
       </PolicySection>
@@ -146,7 +153,7 @@ export default async function PrivacyPolicyPage() {
             <b>Our email service</b>, to send our emails.
           </li>
           <li>
-            <b>The services the site runs on</b>: Vercel (the website), MongoDB Atlas (the database) and Cloudflare (photos and uploaded
+            <b>The services the site runs on</b>: Amazon Web Services (the website), MongoDB Atlas (the database) and Cloudflare (photos and uploaded
             designs).
           </li>
           <li>
@@ -171,8 +178,8 @@ export default async function PrivacyPolicyPage() {
             longer linked to a sign-in.
           </li>
           <li>
-            Sign-in sessions end after 30 days. Sign-in codes are deleted soon after they expire, and IP address records within a day.
-            A network blocked for asking for too many codes is kept until we lift the block.
+            Sign-in sessions end after 30 days. Sign-in codes stop working after 10 minutes and are deleted within a day; records
+            of requests from a browser or IP address are deleted within a day.
           </li>
         </PolicyList>
       </PolicySection>

@@ -1,7 +1,7 @@
 import "server-only";
 import { waitText } from "@/app/lib/http";
 import { matchIndianState, PIN_CODE } from "@/app/lib/indian-states";
-import { ipKey, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
+import { limitKeys, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 
 // "Use current location" in the address form: the customer shares their location, and Google's
 // Geocoding API finds the PIN code, area, city and state there. The key stays on the server.
@@ -107,14 +107,15 @@ function distinct(parts: string[], skip: string[] = []) {
   return kept;
 }
 
-// Counts a location look-up against the limits for the visitor's IP address and account: each is
-// a paid Google request. Returns the answer to send when one is used up, or null to go ahead.
+// Counts a location look-up against the limits for the customer's account and device: each is a
+// paid Google request. Returns the answer to send when one is used up, or null to go ahead.
 export async function locationSearchLimit(request: Request, userId: unknown): Promise<Response | null> {
-  const ip = ipKey(request);
+  const { device, network } = await limitKeys(request);
   const limit = await takeRateLimits([
-    [LIMITS.locationSearchesPerIp, ip],
-    [LIMITS.locationSearchesPerIpDaily, ip],
+    [LIMITS.locationSearchesPerAccount, String(userId)],
     [LIMITS.locationSearchesPerAccountDaily, String(userId)],
+    [LIMITS.locationSearchesPerDeviceDaily, device],
+    [LIMITS.locationSearchesPerIpDaily, network],
   ]);
   if (limit.allowed) return null;
   const seconds = limit.retryAfterSeconds;

@@ -20,11 +20,17 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
   return Response.json({ error: "The request body isn't a valid JSON object" }, { status: 400 });
 }
 
-// The visitor's IP address, for limits per address. Vercel replaces x-forwarded-for with the
-// real address. Behind no proxy, Next.js keeps whatever the visitor sends there, so a host that
-// doesn't set this header lets visitors pick their own address and dodge the limits.
+// The visitor's IP address, for limits per address. The site runs behind one proxy, nginx on the
+// server, which adds the address it was connected from to the end of x-forwarded-for. Anything
+// before that came from the visitor and could be made up, so only the last entry counts. Putting
+// another proxy in front (a CDN or load balancer) means taking the entry that one adds instead.
 export function clientIp(request: Request) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = request.headers
+    .get("x-forwarded-for")
+    ?.split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .at(-1);
   return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
@@ -47,48 +53,45 @@ export function unavailableResponse(error: string) {
   return Response.json({ error, reason: "unavailable" }, { status: 503, headers: { "Retry-After": "30" } });
 }
 
-// Sent when a code can't go out (see lib/code-guard.ts): the network must wait, has had 3 in the
-// last 5 minutes, or is blocked. codeSent says the address already has a code it can use.
+// Sent when a code can't go out (see sendLoginCode): the resend wait isn't up, 3 were sent in the
+// last 5 minutes, or 6 today. codeSent says the address already has a code it can use.
 export function codeNotSentResponse({ reason, retryAfterSeconds, codeSent }: {
-  reason: "wait" | "too-many" | "blocked";
+  reason: "wait" | "too-many" | "daily";
   retryAfterSeconds: number;
   codeSent: boolean;
 }) {
-  if (reason === "blocked") {
-    return Response.json(
-      {
-        error: `We can't send codes to your network any more, after too many were asked for in a row. Sign in with your password, or write to ${SUPPORT_EMAIL}.`,
-        reason,
-      },
-      { status: 403 },
-    );
-  }
-  const error =
-    reason === "wait"
-      ? `Wait ${waitText(retryAfterSeconds)} before asking for another code.`
-      : `Too many codes were asked for from your network. Try again in ${waitText(retryAfterSeconds)}.`;
+  const wait = waitText(retryAfterSeconds);
+  const answers = {
+    wait: { error: `Wait ${wait} before asking for another code.`, reason: "wait" },
+    "too-many": { error: `Too many codes were asked for just now. Try again in ${wait}.`, reason: "too-many-requests" },
+    daily: { error: `You've had the most codes we send in a day. Try again in ${wait}, or write to ${SUPPORT_EMAIL}.`, reason: "daily-limit" },
+  };
   return Response.json(
-    { error, reason: reason === "wait" ? "wait" : "too-many-requests", retryAfterSeconds, codeSent },
+    { ...answers[reason], retryAfterSeconds, codeSent },
     { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
   );
 }
 
-// The answer once a code has gone out: when another can be asked for, and how many more can be
+// The answer once a code has gone out: when another can be asked for, and how many more can be today
 export function codeSentResponse({ resendInSeconds, codesLeft }: { resendInSeconds: number; codesLeft: number }, expiresInMinutes: number) {
   return Response.json({ status: "sent", expiresInMinutes, resendInSeconds, codesLeft });
 }
 
-// The answer to a wrong or used-up code, in the shape the code forms expect
+// The answer to a wrong or used-up code, in the shape the code forms expect. retryAfterSeconds on a
+// wrong code: codes can't be entered again until then.
 export function codeProblemResponse(
-  check: { result: "wrong"; triesLeft: number } | { result: "expired" } | { result: "locked"; retryAfterSeconds: number },
+  check:
+    | { result: "wrong"; triesLeft: number; retryAfterSeconds?: number }
+    | { result: "expired" }
+    | { result: "locked"; retryAfterSeconds: number },
 ) {
   if (check.result === "locked") {
     const wait = waitText(check.retryAfterSeconds);
-    return tooManyRequests(check.retryAfterSeconds, `Too many wrong codes were entered for this email. For your safety, try again in ${wait}.`, "too-many-tries");
+    return tooManyRequests(check.retryAfterSeconds, `Codes were entered too many times. For your safety, try again in ${wait}.`, "too-many-tries");
   }
   if (check.result === "wrong") {
     return Response.json(
-      { error: "That code isn't right", reason: "wrong-code", triesLeft: check.triesLeft },
+      { error: "That code isn't right", reason: "wrong-code", triesLeft: check.triesLeft, retryAfterSeconds: check.retryAfterSeconds },
       { status: 400 },
     );
   }

@@ -14,6 +14,20 @@ export type ApiData = {
 
 export const GENERIC_ERROR = "Something went wrong. Try again.";
 
+// A countdown as "45s" or "4:05"
+export function countdownText(seconds: number) {
+  const whole = Math.max(0, Math.ceil(seconds));
+  return whole < 60 ? `${whole}s` : `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+// What to say after a wrong code, from the answer's triesLeft and retryAfterSeconds (the form shows
+// the wait counting down)
+export function wrongCodeText(data: ApiData) {
+  if (data.retryAfterSeconds) return "That code isn't right, and that was your last try for now. For your safety, entering codes is paused.";
+  if (data.triesLeft === 0) return "That code isn't right, and it can't be used again. Send a new code.";
+  return `That code isn't right. You have ${data.triesLeft} ${data.triesLeft === 1 ? "try" : "tries"} left.`;
+}
+
 export async function sendJson<T extends object = ApiData>(
   url: string,
   method: "POST" | "PATCH" | "DELETE",
