@@ -19,6 +19,7 @@ export default function DeleteAccount({ email }: { email: string }) {
   const [error, setError] = useState<string | null>(null);
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(60);
+  const [codesLeft, setCodesLeft] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
   const requestCode = () => sendJson("/api/account/deletion-code", "POST");
@@ -28,9 +29,11 @@ export default function DeleteAccount({ email }: { email: string }) {
     setError(null);
     const { status, data } = await requestCode();
     setBusy(false);
-    if (status === 200 || (status === 429 && data.reason === "wait")) {
+    // After a 429 "wait", go on to the code only when this address already has one that works
+    if (status === 200 || (status === 429 && data.reason === "wait" && data.codeSent)) {
       setCodeNotice(status === 429 ? "We sent you a code a moment ago. Check your inbox." : null);
-      setResendIn(status === 429 ? (data.retryAfterSeconds ?? 60) : 60);
+      setResendIn(status === 429 ? (data.retryAfterSeconds ?? 60) : Number(data.resendInSeconds) || 60);
+      setCodesLeft(typeof data.codesLeft === "number" ? data.codesLeft : null);
       setStep("code");
       return;
     }
@@ -98,6 +101,7 @@ export default function DeleteAccount({ email }: { email: string }) {
             sentTo={email}
             notice={codeNotice}
             resendInSeconds={resendIn}
+          codesLeft={codesLeft}
             resend={requestCode}
             verify={(code) => sendJson("/api/account", "DELETE", { code })}
             onVerified={() => {

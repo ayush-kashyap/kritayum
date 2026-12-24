@@ -2,7 +2,8 @@ import { addLine, changeLine, findLine, isQuantity, OBJECT_ID, overStock, remove
 import { MAX_QUANTITY } from "@/app/lib/cart-rules";
 import { cartProblemResponse, changeCart, currentStock, designsInCart, findBuyableProduct, withCart } from "@/app/lib/cart";
 import { designPlacesProblem, designProblemResponse, findSameDesign, forgetDesign, isDesignProblem, readDesignInput, saveDesign } from "@/app/lib/designs";
-import { readJsonBody } from "@/app/lib/http";
+import { readJsonBody, tooManyRequests, waitText } from "@/app/lib/http";
+import { ipKey, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 import { getCurrentUser } from "@/app/lib/session";
 
 // The visitor's cart, item by item. An item is a product in one size, named by productId and size,
@@ -35,6 +36,14 @@ const notForSale = () =>
 
 const saved = (status = 200) => Response.json({ status: "saved" }, { status });
 
+// Counts a cart change against the limit for the visitor's network. Returns the answer to send
+// when it's used up, or null to go ahead.
+async function cartLimit(request: Request) {
+  const limit = await takeRateLimits([[LIMITS.cartChangesPerIp, ipKey(request)]]);
+  if (limit.allowed) return null;
+  return tooManyRequests(limit.retryAfterSeconds, `Your cart changed a lot just now. Try again in ${waitText(limit.retryAfterSeconds)}.`);
+}
+
 // Adds an item: { productId, size, quantity?, design? }. Adding one that's already there adds to its
 // quantity. design, for a product that can be customised: { prints: [{ area, key, name }], note? },
 // the images uploaded through /api/designs/uploads. Each design is an item of its own; adding the
@@ -51,6 +60,8 @@ export async function POST(request: Request) {
   if (isDesignProblem(design)) return designProblemResponse(design);
 
   return withCart(async () => {
+    const limited = await cartLimit(request);
+    if (limited) return limited;
     const product = await findBuyableProduct(item.productId, item.size);
     if (!product) return notForSale();
     // Not more than are left of the size, counting what's in the cart already
@@ -97,6 +108,8 @@ export async function PATCH(request: Request) {
   if (newSize !== undefined && !isSize(newSize)) return Response.json({ error: "Choose a size" }, { status: 400 });
 
   return withCart(async () => {
+    const limited = await cartLimit(request);
+    if (limited) return limited;
     // The new size must be one the product still comes in
     const moving = newSize !== undefined && newSize !== item.size;
     if (moving && !(await findBuyableProduct(item.productId, newSize))) return notForSale();
@@ -123,6 +136,8 @@ export async function DELETE(request: Request) {
   if (item instanceof Response) return item;
 
   return withCart(async () => {
+    const limited = await cartLimit(request);
+    if (limited) return limited;
     await changeCart((lines) => removeLine(lines, item));
     return saved();
   });

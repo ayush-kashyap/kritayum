@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AccountUnavailable, Loading, PageHeading, SectionSkeleton } from "../account-ui";
 import { loadAccount } from "../load-account";
 import EmailForm from "./email-form";
+import PasswordForm from "./password-form";
 import ProfileForm from "./profile-form";
 
 export const metadata: Metadata = {
@@ -20,6 +21,7 @@ async function AccountForms() {
     <>
       <ProfileForm account={account} />
       <EmailForm email={account.email} />
+      <PasswordForm email={account.email} passwordSetAt={account.passwordSetAt} />
     </>
   );
 }
@@ -27,12 +29,13 @@ async function AccountForms() {
 export default function AccountCenterPage() {
   return (
     <>
-      <PageHeading title="Account center" description="Update your personal details and change your email address." />
+      <PageHeading title="Account center" description="Update your personal details, email address and password." />
       <div className="mt-8 space-y-6">
         <Suspense
           fallback={
             <Loading label="Loading your details…" className="space-y-6">
               <SectionSkeleton rows={4} />
+              <SectionSkeleton rows={1} />
               <SectionSkeleton rows={1} />
             </Loading>
           }

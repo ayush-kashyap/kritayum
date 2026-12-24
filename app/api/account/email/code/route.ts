@@ -1,7 +1,8 @@
 import { withAccount } from "@/app/lib/account-api";
-import { readJsonBody, tooManyCodesResponse } from "@/app/lib/http";
+import { codeNotSentResponse, codeSentResponse, readJsonBody } from "@/app/lib/http";
 import { CODE_VALID_MINUTES, normalizeEmail, sendLoginCode } from "@/app/lib/login-code";
 import { UserModel } from "@/app/models/user";
+import { accountLimit, ipKey, LIMITS } from "@/app/lib/rate-limit";
 
 // First step of changing the account's email: a code goes to the new address to prove it's theirs
 export async function POST(request: Request) {
@@ -19,13 +20,19 @@ export async function POST(request: Request) {
       const error = "That's already your email address";
       return Response.json({ error, reason: "invalid-details", fields: { email: error } }, { status: 400 });
     }
+    const limited = await accountLimit(
+      [LIMITS.emailChangesPerAccount, LIMITS.emailChangesPerAccountDaily],
+      user._id,
+      "You've tried a lot of email addresses just now.",
+    );
+    if (limited) return limited;
     if (await UserModel.exists({ email })) {
       const error = "Another Kritayum account uses this email address";
       return Response.json({ error, reason: "email-taken", fields: { email: error } }, { status: 409 });
     }
 
-    const result = await sendLoginCode(email, { purpose: "change-email", name: user.name });
-    if (!result.sent) return tooManyCodesResponse(result.reason, result.retryAfterSeconds);
-    return Response.json({ status: "sent", expiresInMinutes: CODE_VALID_MINUTES });
+    const result = await sendLoginCode(email, { purpose: "change-email", name: user.name, network: ipKey(request) });
+    if (!result.sent) return codeNotSentResponse(result);
+    return codeSentResponse(result, CODE_VALID_MINUTES);
   });
 }

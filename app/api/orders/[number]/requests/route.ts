@@ -2,6 +2,7 @@ import { withAccount } from "@/app/lib/account-api";
 import { readJsonBody } from "@/app/lib/http";
 import { readRequestInput, requestReturn } from "@/app/lib/order-requests";
 import { isOrderNumber } from "@/app/lib/order-rules";
+import { accountLimit, LIMITS } from "@/app/lib/rate-limit";
 
 // Asks to return or replace an item of one of the customer's orders:
 // { productId, size, kind: "return" | "replace", quantity, reason, details?, newSize? }.
@@ -18,6 +19,8 @@ export async function POST(request: Request, ctx: RouteContext<"/api/orders/[num
   }
 
   return withAccount(async (user) => {
+    const limited = await accountLimit([LIMITS.orderChangesPerAccount], user._id, "You've made a lot of changes to your orders just now.");
+    if (limited) return limited;
     const result = await requestReturn(user, number, read.input);
     if (result.result === "requested") return Response.json({ request: result.request }, { status: 201 });
     const { status, reason, error, fields } = result;

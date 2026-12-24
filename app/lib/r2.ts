@@ -56,15 +56,15 @@ async function uploadLink(settings: NonNullable<ReturnType<typeof r2Settings>>, 
   return signed.url;
 }
 
-// A link that uploads one photo of the given type to the bucket, and the address it's shown from
-// afterwards. Every photo gets a new name, so uploads never replace each other. null when R2 isn't
-// set up.
+// A link that uploads one photo of the given type to the bucket, the key the product saves, and the
+// address it's shown from here. Every photo gets a new name, so uploads never replace each other.
+// null when R2 isn't set up.
 export async function photoUploadLink(type: string) {
   const settings = r2Settings();
   const extension = PHOTO_TYPES[type];
   if (!settings || !extension) return null;
   const key = `products/${randomUUID()}.${extension}`;
-  return { uploadUrl: await uploadLink(settings, key, type), url: `${R2_PUBLIC_URL}/${key}` };
+  return { uploadUrl: await uploadLink(settings, key, type), key, url: `${R2_PUBLIC_URL}/${key}` };
 }
 
 // Customers' designs for custom prints are uploaded the same way, each customer's under their own
@@ -75,7 +75,7 @@ const DESIGN_KEY = /^designs\/[a-f\d]{24}\/[a-f\d-]{36}\.(png|jpg|webp)$/;
 // Whether a key names a design this customer uploaded
 export const isDesignKeyOf = (key: string, userId: string) => DESIGN_KEY.test(key) && key.startsWith(designFolder(userId));
 
-// The address a design is shown from
+// The address a design is shown from in this environment. Only the key is saved.
 export const designUrl = (key: string) => `${R2_PUBLIC_URL}/${key}`;
 
 // A link that uploads one design of this type and size for the customer. null when R2 isn't set up.

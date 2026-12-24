@@ -56,8 +56,8 @@ export default async function TermsPage() {
       <PolicySection id="account" title="Your account">
         <PolicyList>
           <li>
-            There are no passwords: you sign in with a one-time code we email you. Anyone who can read your email can sign in to your
-            account, so keep your email secure.
+            You sign in with your email and a password you choose. Keep your password to yourself, and keep your email secure:
+            anyone who can read it can reset your password with a code we email you.
           </li>
           <li>Keep your details, like your name, mobile number and addresses, correct, so orders reach you.</li>
           <li>

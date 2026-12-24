@@ -8,6 +8,9 @@ const fieldBox =
 
 export const inputClass = `mt-1.5 ${fieldBox} px-4 placeholder:text-muted-foreground`;
 
+// A password box, with room on the right for the show/hide button
+export const passwordInputClass = `${fieldBox} pr-12 pl-4 placeholder:text-muted-foreground`;
+
 // For <Select>, which draws the arrow in the room left on the right
 export const selectClass = `${fieldBox} cursor-pointer appearance-none pr-11 pl-4 disabled:cursor-not-allowed`;
 

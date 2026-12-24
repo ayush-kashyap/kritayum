@@ -1,3 +1,5 @@
+import { SUPPORT_EMAIL } from "@/app/lib/site";
+
 // Reads a JSON object body, or returns the error response to send instead.
 // Requiring the JSON content type also stops other websites from submitting plain HTML forms
 // to these routes, because browsers check with the server before sending JSON cross-site.
@@ -26,25 +28,64 @@ export function clientIp(request: Request) {
   return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
-// Sent at once while the database is down. Retry-After tells clients when it's worth trying again.
-export function unavailableResponse(error: string) {
-  return Response.json({ error, reason: "unavailable" }, { status: 503, headers: { "Retry-After": "30" } });
+// "45 seconds", "3 minutes" or "2 hours", rounded up
+export function waitText(seconds: number) {
+  const [count, unit] = seconds < 60 ? [seconds, "second"] : seconds < 3600 ? [Math.ceil(seconds / 60), "minute"] : [Math.ceil(seconds / 3600), "hour"];
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-// Sent when a code can't go out yet: one a minute, five an hour for each email address
-export function tooManyCodesResponse(reason: "wait" | "hourly-limit", retryAfterSeconds: number) {
-  const error =
-    reason === "wait"
-      ? `Wait ${retryAfterSeconds} seconds before asking for another code`
-      : "Too many codes were sent to this email. Try again later.";
+// The answer when a rate limit is used up: 429, with Retry-After for clients that wait by themselves
+export function tooManyRequests(retryAfterSeconds: number, error: string, reason = "too-many-requests") {
   return Response.json(
     { error, reason, retryAfterSeconds },
     { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
   );
 }
 
+// Sent at once while the database is down. Retry-After tells clients when it's worth trying again.
+export function unavailableResponse(error: string) {
+  return Response.json({ error, reason: "unavailable" }, { status: 503, headers: { "Retry-After": "30" } });
+}
+
+// Sent when a code can't go out (see lib/code-guard.ts): the network must wait, has had 3 in the
+// last 5 minutes, or is blocked. codeSent says the address already has a code it can use.
+export function codeNotSentResponse({ reason, retryAfterSeconds, codeSent }: {
+  reason: "wait" | "too-many" | "blocked";
+  retryAfterSeconds: number;
+  codeSent: boolean;
+}) {
+  if (reason === "blocked") {
+    return Response.json(
+      {
+        error: `We can't send codes to your network any more, after too many were asked for in a row. Sign in with your password, or write to ${SUPPORT_EMAIL}.`,
+        reason,
+      },
+      { status: 403 },
+    );
+  }
+  const error =
+    reason === "wait"
+      ? `Wait ${waitText(retryAfterSeconds)} before asking for another code.`
+      : `Too many codes were asked for from your network. Try again in ${waitText(retryAfterSeconds)}.`;
+  return Response.json(
+    { error, reason: reason === "wait" ? "wait" : "too-many-requests", retryAfterSeconds, codeSent },
+    { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } },
+  );
+}
+
+// The answer once a code has gone out: when another can be asked for, and how many more can be
+export function codeSentResponse({ resendInSeconds, codesLeft }: { resendInSeconds: number; codesLeft: number }, expiresInMinutes: number) {
+  return Response.json({ status: "sent", expiresInMinutes, resendInSeconds, codesLeft });
+}
+
 // The answer to a wrong or used-up code, in the shape the code forms expect
-export function codeProblemResponse(check: { result: "wrong"; triesLeft: number } | { result: "expired" }) {
+export function codeProblemResponse(
+  check: { result: "wrong"; triesLeft: number } | { result: "expired" } | { result: "locked"; retryAfterSeconds: number },
+) {
+  if (check.result === "locked") {
+    const wait = waitText(check.retryAfterSeconds);
+    return tooManyRequests(check.retryAfterSeconds, `Too many wrong codes were entered for this email. For your safety, try again in ${wait}.`, "too-many-tries");
+  }
   if (check.result === "wrong") {
     return Response.json(
       { error: "That code isn't right", reason: "wrong-code", triesLeft: check.triesLeft },

@@ -19,7 +19,7 @@ export const ACCOUNT_SECTIONS: AccountSection[] = [
   {
     href: "/account/settings",
     title: "Account center",
-    description: "Your name, email, mobile number and other details",
+    description: "Your name, email, password, mobile number and other details",
     icon: UserRoundCog,
   },
   {

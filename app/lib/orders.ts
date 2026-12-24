@@ -24,7 +24,7 @@ import {
   type RequestStatus,
 } from "@/app/lib/order-rules";
 import type { DesignView, PrintArea } from "@/app/lib/custom-print";
-import { R2_PUBLIC_URL, readReturns, type ProductReturns } from "@/app/lib/product-view";
+import { imageKey, imageUrl, readReturns, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
 import { giveBackStock, showStockNow, stockRecord, takeStock, type StockPiece } from "@/app/lib/stock-moves";
 import {
@@ -78,11 +78,11 @@ const boughtPieces = (order: OrderDocument): StockPiece[] =>
 const boughtItems = (order: OrderDocument) =>
   order.items.map((item) => ({ productId: String(item.product), size: item.size, design: item.design ? String(item.design.designId) : null }));
 
-// A cart item's design as the order keeps it, with each image's key in the bucket as well as its address
+// A cart item's design as the order keeps it: each image by its key in the bucket, not its address
 function orderDesign(design: DesignView) {
   return {
     designId: design.id,
-    prints: design.prints.map((print) => ({ ...print, key: print.url.slice(R2_PUBLIC_URL.length + 1) })),
+    prints: design.prints.map(({ area, key, name, width, height, price }) => ({ area, key, name, width, height, price })),
     note: design.note || undefined,
     extra: design.extra,
   };
@@ -184,7 +184,8 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
       slug: item.slug,
       name: item.name,
       colour: item.colour ?? undefined,
-      image: item.image ?? undefined,
+      // The photo's key in the bucket (see imageKey in product-view.ts)
+      image: (item.image && imageKey(item.image)) ?? undefined,
       size: item.size,
       quantity: item.quantity,
       price: item.price,
@@ -349,7 +350,8 @@ export type OrderItemRow = {
 
 export type OrderDesignRow = {
   designId: unknown;
-  prints: { area: string; key: string; url: string; name: string; width: number; height: number; price: number }[];
+  // url: only on orders placed before images were saved as keys
+  prints: { area: string; key: string; url?: string | null; name: string; width: number; height: number; price: number }[];
   note?: string | null;
   extra: number;
 };
@@ -450,7 +452,7 @@ export function toOrderDesignView(design: OrderDesignRow | null | undefined): De
   if (!design) return null;
   return {
     id: String(design.designId),
-    prints: design.prints.map(({ area, url, name, width, height, price }) => ({ area: area as PrintArea, url, name, width, height, price })),
+    prints: design.prints.map(({ area, key, name, width, height, price }) => ({ area: area as PrintArea, key, url: imageUrl(key) ?? "", name, width, height, price })),
     note: design.note ?? "",
     extra: design.extra,
   };
@@ -505,7 +507,7 @@ function toItemView(item: OrderItemRow, row: OrderRow, current: CurrentProducts 
     slug: item.slug,
     name: item.name,
     colour: item.colour ?? null,
-    image: item.image ?? null,
+    image: imageUrl(item.image),
     size: item.size,
     quantity: item.quantity,
     price: item.price,

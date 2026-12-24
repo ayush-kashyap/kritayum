@@ -79,7 +79,7 @@ const userSchema = new Schema(
         message: "Date of birth can't be in the future",
       },
     },
-    // Identifies the account: customers sign in with a code sent to this address
+    // Identifies the account: customers sign in with this address and their password
     email: {
       type: String,
       required: [true, "Enter your email address"],
@@ -88,6 +88,12 @@ const userSchema = new Schema(
       lowercase: true,
       match: [EMAIL_PATTERN, "Enter a valid email address"],
     },
+    // An scrypt hash of the password (see lib/password.ts), never the password. Left out of reads
+    // unless asked for with select("+passwordHash"), so it can't reach a page by accident.
+    passwordHash: { type: String, select: false },
+    // When the password was set. Accounts made before passwords have none, and must set one
+    // before they can use the site (see lib/password-gate.tsx).
+    passwordSetAt: { type: Date },
     addresses: {
       type: [addressSchema],
       default: [],
@@ -120,6 +126,8 @@ export function toPublicUser(user: HydratedDocument<User>) {
     gender: user.gender,
     // Date of birth as YYYY-MM-DD, without a time of day
     dob: user.dob.toISOString().slice(0, 10),
+    hasPassword: Boolean(user.passwordSetAt),
+    passwordSetAt: user.passwordSetAt?.toISOString() ?? null,
     addresses: user.addresses.map((address) => ({
       id: String(address._id),
       fullName: address.fullName,

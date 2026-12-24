@@ -6,6 +6,7 @@ import { User } from "lucide-react";
 import logo from "@/app/assets/logo.svg";
 import logoCream from "@/app/assets/logo_cream.svg";
 import AccountMenu from "@/app/components/account-menu";
+import PasswordGate from "@/app/components/password-gate";
 import ThemeToggle from "@/app/components/theme-toggle";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { getCurrentUser } from "@/app/lib/session";
@@ -34,6 +35,9 @@ async function AdminAccountMenu() {
 export default function AdminLayout({ children }: LayoutProps<"/v1/admin">) {
   return (
     <div className="flex flex-1 flex-col bg-background font-serif">
+      <Suspense fallback={null}>
+        <PasswordGate />
+      </Suspense>
       {/* Stays at the top of the screen while the page scrolls; its height is in globals.css */}
       <header id="admin-header" className="sticky top-0 z-40 border-b bg-card">
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4 sm:px-6 lg:h-20">

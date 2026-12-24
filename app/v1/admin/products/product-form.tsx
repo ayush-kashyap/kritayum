@@ -61,7 +61,7 @@ import {
   type AdminProduct,
 } from "@/app/lib/product-form";
 import { MAX_PACK_OF, SPEC_FIELDS, SPECS, specsFrom, type ProductSpecs } from "@/app/lib/product-specs";
-import { percentOff, returnSummary, type ReturnPolicy } from "@/app/lib/product-view";
+import { imageUrl, percentOff, returnSummary, type ReturnPolicy } from "@/app/lib/product-view";
 import { stockNote } from "@/app/lib/stock";
 import DescriptionEditor from "./description-editor";
 import SizeChartEditor, { chartFrom, draftFrom, type SizeChartDraft } from "./size-chart-editor";
@@ -258,13 +258,14 @@ function fileProblem(file: File) {
   return null;
 }
 
-// Sends one photo to R2 through an upload link from the site, and gives the address it's shown from
+// Sends one photo to R2 through an upload link from the site, and gives its key in the bucket, which
+// the product saves
 async function uploadPhoto(file: File) {
-  const { status, data } = await sendJson<{ uploadUrl: string; url: string }>("/api/admin/photo-uploads", "POST", {
+  const { status, data } = await sendJson<{ uploadUrl: string; key: string }>("/api/admin/photo-uploads", "POST", {
     type: file.type,
     size: file.size,
   });
-  if (status !== 200 || !data.uploadUrl || !data.url) throw new Error(data.fields?.images ?? data.error ?? GENERIC_ERROR);
+  if (status !== 200 || !data.uploadUrl || !data.key) throw new Error(data.fields?.images ?? data.error ?? GENERIC_ERROR);
   let response: Response;
   try {
     response = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
@@ -276,7 +277,7 @@ async function uploadPhoto(file: File) {
       response.status === 403 ? "R2 refused it. Check the R2 keys in .env.local." : `R2 answered with error ${response.status}. Try again.`,
     );
   }
-  return data.url;
+  return data.key;
 }
 
 let nextUploadId = 0;
@@ -389,18 +390,18 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
     const results = await Promise.all(
       batch.map(({ file }) =>
         uploadPhoto(file).then(
-          (url) => ({ url }),
+          (key) => ({ key }),
           (error: Error) => ({ problem: `${file.name} wasn't uploaded: ${error.message}` }),
         ),
       ),
     );
     setUploading((current) => current.filter((item) => !batch.some(({ id }) => id === item.id)));
-    const urls = results.flatMap((result) => ("url" in result ? [result.url] : []));
+    const keys = results.flatMap((result) => ("key" in result ? [result.key] : []));
     const failed = results.flatMap((result) => ("problem" in result ? [result.problem] : []));
     if (failed.length > 0) setPhotoError((current) => [current, ...failed].filter(Boolean).join("\n"));
-    if (urls.length === 0) return;
+    if (keys.length === 0) return;
     // Photos may have been removed or moved while these uploaded, so they're added to what's there now
-    setValues((current) => ({ ...current, images: [...current.images, ...urls].slice(0, MAX_PHOTOS) }));
+    setValues((current) => ({ ...current, images: [...current.images, ...keys].slice(0, MAX_PHOTOS) }));
     setFieldErrors((errors) => ({ ...errors, images: undefined }));
     setError(null);
     setNotice(null);
@@ -952,16 +953,18 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
             <ul aria-label="Photos, main photo first" className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
               {values.images.map((url, index) => {
                 const problem = photoProblem(url);
+                // Saved as the photo's key in the bucket; shown from this environment's address
+                const src = imageUrl(url);
                 return (
                   <li key={url}>
                     <div className="relative aspect-3/4 overflow-hidden rounded-xl bg-primary/10">
-                      {problem || brokenPhotos.has(url) ? (
+                      {problem || !src || brokenPhotos.has(url) ? (
                         <p className="absolute inset-0 flex items-center p-3 text-center text-xs text-destructive">
                           {problem ?? "This photo couldn't be loaded. Remove it and upload it again."}
                         </p>
                       ) : (
                         <Image
-                          src={url}
+                          src={src}
                           alt={`Photo ${index + 1}`}
                           fill
                           sizes="(min-width: 640px) 12rem, 45vw"

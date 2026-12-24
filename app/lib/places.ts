@@ -1,7 +1,7 @@
 import "server-only";
-import { clientIp } from "@/app/lib/http";
+import { waitText } from "@/app/lib/http";
 import { matchIndianState, PIN_CODE } from "@/app/lib/indian-states";
-import { takeRateLimit } from "@/app/lib/rate-limit";
+import { ipKey, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 
 // "Use current location" in the address form: the customer shares their location, and Google's
 // Geocoding API finds the PIN code, area, city and state there. The key stays on the server.
@@ -11,8 +11,6 @@ import { takeRateLimit } from "@/app/lib/rate-limit";
 
 const GEOCODING_API = "https://maps.googleapis.com/maps/api/geocode/json";
 const TIMEOUT_MS = 5000;
-// From one IP address
-const LOOKUPS_PER_MINUTE = 5;
 
 // What a location fills in. The flat, house number and street are left for the customer.
 export type LocationAddress = { pincode: string; line2: string; city: string; state: string };
@@ -109,15 +107,20 @@ function distinct(parts: string[], skip: string[] = []) {
   return kept;
 }
 
-// Counts a location look-up against the limit for the visitor's IP address. Returns the answer
-// to send when the limit is used up, or null to go ahead.
-export async function locationSearchLimit(request: Request): Promise<Response | null> {
-  const limit = await takeRateLimit("address-search", clientIp(request), LOOKUPS_PER_MINUTE, 60_000);
+// Counts a location look-up against the limits for the visitor's IP address and account: each is
+// a paid Google request. Returns the answer to send when one is used up, or null to go ahead.
+export async function locationSearchLimit(request: Request, userId: unknown): Promise<Response | null> {
+  const ip = ipKey(request);
+  const limit = await takeRateLimits([
+    [LIMITS.locationSearchesPerIp, ip],
+    [LIMITS.locationSearchesPerIpDaily, ip],
+    [LIMITS.locationSearchesPerAccountDaily, String(userId)],
+  ]);
   if (limit.allowed) return null;
   const seconds = limit.retryAfterSeconds;
   return Response.json(
     {
-      error: `Too many location searches from your network. Try again in ${seconds} second${seconds === 1 ? "" : "s"}, or type your PIN code.`,
+      error: `Too many location searches just now. Try again in ${waitText(seconds)}, or type your PIN code.`,
       reason: "too-many-searches",
       retryAfterSeconds: seconds,
     },

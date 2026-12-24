@@ -216,7 +216,10 @@ function fill(template: string, values: Record<string, string>) {
 
 // What the code is for. Each purpose has its own subject and wording, so a code to delete an
 // account never looks like a sign-in code. The sign-in wording is the original template's.
-export type CodePurpose = "sign-in" | "change-email" | "delete-account";
+// From the sign-in page, the purpose follows the account: none yet ("sign-up"), one made before
+// passwords ("set-password") or one with a password ("reset-password"). The email goes only to the
+// address's owner, so saying which doesn't tell anyone else whether the address has an account.
+export type CodePurpose = "sign-in" | "sign-up" | "set-password" | "reset-password" | "change-email" | "delete-account";
 
 const PURPOSES: Record<CodePurpose, { subject: string; heading: string; intro: string; message: string }> = {
   "sign-in": {
@@ -224,6 +227,25 @@ const PURPOSES: Record<CodePurpose, { subject: string; heading: string; intro: s
     heading: "A moment to verify.",
     intro: "Please use the verification code below to securely access your account.",
     message: "We received a request to verify your email address. Enter this code to complete the process.",
+  },
+  "sign-up": {
+    subject: "is your code to create your Kritayum account",
+    heading: "Welcome to Kritayum.",
+    intro: "Use the code below to confirm your email and create your account.",
+    message: "We received a request to create a Kritayum account with this email address. Enter this code to continue.",
+  },
+  "set-password": {
+    subject: "is your code to set your Kritayum password",
+    heading: "Set your password.",
+    intro: "Use the code below to choose a password for your Kritayum account.",
+    message: "Kritayum now uses passwords to sign in. Enter this code, then choose the password you'll sign in with from now on.",
+  },
+  "reset-password": {
+    subject: "is your code to reset your Kritayum password",
+    heading: "Reset your password.",
+    intro: "Use the code below to choose a new password for your Kritayum account.",
+    message:
+      "We received a request to reset the password on your Kritayum account. If it wasn't you, ignore this email: your password stays as it is.",
   },
   "change-email": {
     subject: "is your code to confirm your new Kritayum email",

@@ -26,9 +26,9 @@ export async function POST(request: Request) {
   );
   if (!inIndiaRoughly(latitude, longitude)) return outsideIndia();
 
-  return withAccount(async () => {
+  return withAccount(async (user) => {
     if (!locationSearchEnabled()) return locationSearchOff();
-    const limited = await locationSearchLimit(request);
+    const limited = await locationSearchLimit(request, user._id);
     if (limited) return limited;
     try {
       const address = await addressAt(latitude, longitude);

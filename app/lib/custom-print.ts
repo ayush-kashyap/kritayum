@@ -116,8 +116,9 @@ export function designPixelsProblem(width: number, height: number) {
 // Whether a design has the pixels to print sharp in this place
 export const printsSharp = (area: PrintArea, width: number, height: number) => Math.max(width, height) >= PRINT_AREA_INFO[area].sharpPixels;
 
-// One design in one place, as carts and orders show it. price: what printing there added, per piece.
-export type PrintView = { area: PrintArea; url: string; name: string; width: number; height: number; price: number };
+// One design in one place, as carts and orders show it: key, its file in the bucket, and url, where
+// it's shown from here. price: what printing there added, per piece.
+export type PrintView = { area: PrintArea; key: string; url: string; name: string; width: number; height: number; price: number };
 
 // A customer's design for an item: what's printed where, with their note. extra: what printing adds
 // to each piece's price.

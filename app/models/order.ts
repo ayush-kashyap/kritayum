@@ -35,9 +35,11 @@ const orderDesignSchema = new Schema(
         new Schema(
           {
             area: { type: String, enum: PRINT_AREAS, required: true },
-            // Its file in the R2 bucket, and the address it's shown and downloaded from
+            // Its file in the R2 bucket. Its address comes from the key wherever it's shown, so the
+            // same order works with every environment's bucket address. url: only on orders placed
+            // before that, and not read.
             key: { type: String, required: true },
-            url: { type: String, required: true },
+            url: String,
             name: { type: String, required: true },
             width: { type: Number, required: true },
             height: { type: Number, required: true },
@@ -64,6 +66,7 @@ const orderItemSchema = new Schema(
     slug: { type: String, required: true },
     name: { type: String, required: true },
     colour: String,
+    // The main photo's key in the R2 bucket, or a full address on orders placed before keys
     image: String,
     size: { type: String, required: true },
     quantity: { type: Number, required: true, min: 1 },

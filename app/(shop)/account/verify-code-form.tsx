@@ -23,6 +23,7 @@ export default function VerifyCodeForm({
   sentTo,
   notice: firstNotice = null,
   resendInSeconds = RESEND_WAIT_SECONDS,
+  codesLeft: firstCodesLeft = null,
   resend,
   verify,
   onVerified,
@@ -35,6 +36,8 @@ export default function VerifyCodeForm({
   sentTo: string;
   notice?: string | null;
   resendInSeconds?: number;
+  // How many more codes the network can ask for in a row before it's blocked (lib/code-guard.ts)
+  codesLeft?: number | null;
   resend: () => Promise<ApiResult>;
   verify: (code: string) => Promise<ApiResult>;
   onVerified: (data: ApiData) => void;
@@ -49,6 +52,8 @@ export default function VerifyCodeForm({
   const [notice, setNotice] = useState<string | null>(firstNotice);
   const [busy, setBusy] = useState(false);
   const [resendIn, setResendIn] = useState(resendInSeconds);
+  const [codesLeft, setCodesLeft] = useState<number | null>(firstCodesLeft);
+  const noMoreCodes = codesLeft === 0;
   const inputRef = useRef<HTMLInputElement>(null);
   const errorId = `${id}-error`;
 
@@ -88,6 +93,11 @@ export default function VerifyCodeForm({
       clearForRetry("That code has expired or was already used. Send a new code to continue.");
       return;
     }
+    // Too many wrong codes for this email today: the message says how long to wait
+    if (data.reason === "too-many-tries" && data.error) {
+      clearForRetry(data.error);
+      return;
+    }
     setError(data.error ?? GENERIC_ERROR);
   }
 
@@ -100,12 +110,15 @@ export default function VerifyCodeForm({
     if (status === 200) {
       setCode("");
       setInvalid(false);
-      setResendIn(RESEND_WAIT_SECONDS);
+      // Each resend waits twice as long as the one before
+      setResendIn(Number(data.resendInSeconds) || RESEND_WAIT_SECONDS);
+      setCodesLeft(typeof data.codesLeft === "number" ? data.codesLeft : null);
       setNotice("We sent a new code. Use the latest one.");
       requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
     if (status === 429 && data.retryAfterSeconds) setResendIn(data.retryAfterSeconds);
+    if (status === 403 && data.reason === "blocked") setCodesLeft(0);
     setError(data.error ?? GENERIC_ERROR);
   }
 
@@ -164,14 +177,18 @@ export default function VerifyCodeForm({
           Cancel
         </button>
       </div>
-      <button
-        type="button"
-        className={`${textButtonClass} mt-4 text-sm`}
-        disabled={busy || resendIn > 0}
-        onClick={() => void sendAgain()}
-      >
-        {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
-      </button>
+      {noMoreCodes ? (
+        <p className="mt-4 text-sm text-foreground/70">That was the last code we can send for now. Check your spam folder if it hasn&apos;t arrived.</p>
+      ) : (
+        <button
+          type="button"
+          className={`${textButtonClass} mt-4 text-sm`}
+          disabled={busy || resendIn > 0}
+          onClick={() => void sendAgain()}
+        >
+          {resendIn > 0 ? `Resend code in ${resendIn >= 120 ? `${Math.ceil(resendIn / 60)} min` : `${resendIn}s`}` : "Resend code"}
+        </button>
+      )}
     </form>
   );
 }

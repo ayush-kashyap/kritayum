@@ -23,21 +23,26 @@ const TOPICS: Topic[] = [
         question: "How do I sign in or create an account?",
         answer: (
           <>
-            Choose the profile icon at the top of any page, then <b>Sign in / Sign up</b>. Enter your email address and
-            we&apos;ll email you a 6-digit code. If you&apos;re new, we&apos;ll ask for your name, gender and date of
-            birth to create your account.
+            Choose the profile icon at the top of any page, then <b>Sign in / Sign up</b>, and sign in with your email
+            address and password. New here? Choose <b>Create an account</b>: we&apos;ll email you a 6-digit code, then ask
+            for your name, gender, date of birth and a password of your choice.
           </>
         ),
       },
       {
         question: "Do I need a password?",
         answer:
-          "No. Kritayum uses one-time codes instead of passwords, so there's nothing to remember, reset or have stolen. Each code works once and expires after 10 minutes.",
+          "Yes. You choose one when you create your account, and you need it to use the site. If you signed up before passwords, we'll ask you to create one the next time you visit, or choose Forgot password? on the sign-in page. Change it any time in the Account center.",
+      },
+      {
+        question: "I forgot my password",
+        answer:
+          "On the sign-in page, choose Forgot password? and enter your email. We'll email you a code, and once you enter it you can choose a new password. You'll be signed out on your other devices.",
       },
       {
         question: "I didn't get my code",
         answer:
-          "Check your spam or promotions folder, and make sure the email address is spelled correctly. You can ask for a new code after a minute, up to 5 codes an hour. Always use the latest code you received.",
+          "Check your spam or promotions folder, and make sure the email address is spelled correctly. You can ask for a new code after a minute, and each time after that you wait twice as long (2 minutes, then 4, and so on), up to 3 codes in 5 minutes from your network. After 6 codes in a row, asking again stops your network from getting codes; you can still sign in with your password, or write to us to lift it. Always use the latest code you received.",
       },
       {
         question: "My code doesn't work",

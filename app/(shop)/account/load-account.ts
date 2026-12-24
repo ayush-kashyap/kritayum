@@ -18,5 +18,7 @@ export async function loadAccount(path: string): Promise<Account | null> {
     throw error;
   }
   if (!user) redirect(loginPathFor(path));
+  // Accounts from before passwords make one first (see components/password-gate.tsx)
+  if (!user.passwordSetAt) redirect("/set-password");
   return toPublicUser(user);
 }

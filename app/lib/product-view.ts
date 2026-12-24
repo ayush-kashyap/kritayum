@@ -6,22 +6,41 @@ import type { ProductSpecs } from "./product-specs";
 import type { SizeStock } from "./stock";
 import type { SizeChart } from "./size-chart";
 
-// Where product photos are shown from: the R2 bucket they're uploaded to in the admin panel, by its
-// public address, such as https://images.example.com or, while testing, https://pub-….r2.dev.
-// Empty until R2 is set up. Fixed when the site is built.
+// Where product photos and designs are shown from: the R2 bucket they're uploaded to, by its public
+// address in this environment, such as https://media.example.com live or https://pub-….r2.dev while
+// testing. Empty until R2 is set up. Fixed when the site is built.
 export const R2_PUBLIC_URL = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL ?? "").trim().replace(/\/+$/, "");
 
-// Whether a photo is in the R2 bucket, the only place the site shows product photos from. Keep in
-// step with images.remotePatterns in next.config.ts: a photo from anywhere else would stop the page,
-// so no photo is shown for it instead.
-export function fromPhotoOrigin(url: string) {
-  return R2_PUBLIC_URL !== "" && url.startsWith(`${R2_PUBLIC_URL}/`);
+// Images are saved as their file's key in the bucket, like "products/<id>.png", never as a full
+// address, so the same database works with whichever public address an environment uses. Images
+// saved before were full addresses (from the bucket's address at the time): those read as their key.
+const IMAGE_KEY = /^(?:products|designs)\/[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
+
+// The bucket key a saved image (a key, or an older full address) stands for, or null when it isn't one
+export function imageKey(saved: string): string | null {
+  let key = saved.trim();
+  if (/^https?:\/\//i.test(key)) {
+    try {
+      const url = new URL(key);
+      if (url.search || url.hash) return null;
+      key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+    } catch {
+      return null;
+    }
+  }
+  return IMAGE_KEY.test(key) && !key.split("/").includes("..") ? key : null;
 }
 
-// The product photos the site can show, in their saved order. Addresses with a "?" or "#" part
-// don't match next.config.ts either.
+// The address a saved image is shown from in this environment, or null when it can't be shown.
+// Always in the bucket at R2_PUBLIC_URL, the only place images.remotePatterns in next.config.ts allows.
+export function imageUrl(saved: string | null | undefined): string | null {
+  const key = saved && R2_PUBLIC_URL ? imageKey(saved) : null;
+  return key ? `${R2_PUBLIC_URL}/${key}` : null;
+}
+
+// The product photos the site can show, in their saved order
 export function showablePhotos(images: string[]) {
-  return images.filter((url) => fromPhotoOrigin(url) && !/[?#]/.test(url));
+  return images.map(imageUrl).filter((url): url is string => url !== null);
 }
 
 // The first of a product's photos the site can show, or null

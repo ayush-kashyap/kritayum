@@ -1,18 +1,17 @@
 import "server-only";
 import { deleteModel, Schema, model, models, type InferSchemaType } from "mongoose";
 
-// One record per email address: its latest sign-in code, plus the counts that limit sending and guessing
+// One record per email address: its latest code, and how many wrong tries it has had. The limits on
+// sending codes are per network (models/code-sender.ts).
 const loginCodeSchema = new Schema({
   email: { type: String, required: true, unique: true },
   // A hash of the code, never the code itself; removed once the code is used
   codeHash: { type: String },
   expiresAt: { type: Date },
   wrongTries: { type: Number, default: 0 },
+  // When the code was sent, so two requests at once send one email
   sentAt: { type: Date },
-  // Start of the current one-hour sending window, and how many codes went out in it
-  windowStart: { type: Date },
-  sendCount: { type: Number, default: 0 },
-  // MongoDB deletes the record at this time, when neither the code nor the hourly limit needs it any more
+  // MongoDB deletes the record when its code runs out
   purgeAt: { type: Date, required: true, expires: 0 },
 });
 

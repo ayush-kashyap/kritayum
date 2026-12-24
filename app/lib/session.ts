@@ -39,6 +39,8 @@ export const getCurrentUser = cache(async () => {
     { $limit: 1 },
     { $lookup: { from: UserModel.collection.collectionName, localField: "user", foreignField: "_id", as: "user" } },
     { $project: { user: 1 } },
+    // The password's hash stays in the database, as it does for every other read (select: false)
+    { $unset: "user.passwordHash" },
   ]);
   const user = session?.user[0];
   // A full document, so account changes can be saved straight back
@@ -60,6 +62,14 @@ export async function isSignedIn() {
     if (isDatabaseUnavailable(error)) return false;
     throw error;
   }
+}
+
+// Signs the customer out everywhere else: after their password changes, a device that knew the
+// old one shouldn't stay signed in. keepCurrent keeps this browser's session.
+export async function endOtherSessions(userId: Types.ObjectId, { keepCurrent }: { keepCurrent: boolean }) {
+  await requireDatabase();
+  const token = keepCurrent ? (await cookies()).get(COOKIE_NAME)?.value : undefined;
+  await SessionModel.deleteMany({ user: userId, ...(token ? { tokenHash: { $ne: hashToken(token) } } : {}) });
 }
 
 export async function deleteSession() {

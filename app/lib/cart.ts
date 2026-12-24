@@ -18,8 +18,9 @@ import { PRINTED_NO_RETURNS, readCustomisation, type DesignView } from "@/app/li
 import { readStock } from "@/app/lib/stock";
 import { findDesigns, toDesignView } from "@/app/lib/designs";
 import { isDatabaseUnavailable, isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
-import { unavailableResponse } from "@/app/lib/http";
+import { unavailableResponse, waitText } from "@/app/lib/http";
 import { firstPhoto, readReturns } from "@/app/lib/product-view";
+import { LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 import { getCurrentUser } from "@/app/lib/session";
 import { CartModel } from "@/app/models/cart";
 import { ProductModel } from "@/app/models/product";
@@ -229,21 +230,38 @@ export async function getCouponOffers(): Promise<CouponOffer[]> {
   return couponOffers(user ? String(user._id) : null, priced.couponLines, priced.delivery);
 }
 
-export type CouponChange = { result: "done"; cart: Cart } | { result: "problem"; status: number; reason: string; error: string };
+export type CouponChange =
+  | { result: "done"; cart: Cart }
+  | { result: "problem"; status: number; reason: string; error: string; retryAfterSeconds?: number };
 
 // Applies a coupon to the signed-in customer's cart, if it can be used on it now. A code that can't
 // be used isn't kept, and the answer says why.
 export async function applyCoupon(code: string): Promise<CouponChange> {
   const user = await getCurrentUser();
   if (!user) return { result: "problem", status: 401, reason: "signed-out", error: "Sign in to use a coupon." };
+  // Codes that don't go on the cart count against the account, so codes can't be guessed. A code
+  // that goes on, or an empty cart, is given back.
+  const tries = await takeRateLimits([
+    [LIMITS.couponTriesPerAccount, String(user._id)],
+    [LIMITS.couponTriesPerAccountDaily, String(user._id)],
+  ]);
+  if (!tries.allowed) {
+    const error = `Too many coupon codes were tried. Try again in ${waitText(tries.retryAfterSeconds)}.`;
+    return { result: "problem", status: 429, reason: "too-many-tries", error, retryAfterSeconds: tries.retryAfterSeconds };
+  }
+  const emptyCart = async (): Promise<CouponChange> => {
+    await tries.giveBack();
+    return { result: "problem", status: 409, reason: "empty-cart", error: "Add something to your cart to use a coupon." };
+  };
   const { lines } = await accountCart(user._id);
   const cart = await withCoupon(user, await priceItems(user, lines), code);
-  if (cart.items.length === 0) return { result: "problem", status: 409, reason: "empty-cart", error: "Add something to your cart to use a coupon." };
+  if (cart.items.length === 0) return emptyCart();
   if (!cart.coupon || cart.coupon.problem) {
     return { result: "problem", status: 409, reason: "coupon-unusable", error: cart.coupon?.problem ?? "This coupon can't be used." };
   }
   const saved = await CartModel.updateOne({ user: user._id }, { $set: { coupon: cart.coupon.code } });
-  if (saved.matchedCount === 0) return { result: "problem", status: 409, reason: "empty-cart", error: "Add something to your cart to use a coupon." };
+  if (saved.matchedCount === 0) return emptyCart();
+  await tries.giveBack();
   return { result: "done", cart };
 }
 

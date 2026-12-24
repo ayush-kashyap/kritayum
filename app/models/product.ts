@@ -106,7 +106,8 @@ const productSchema = new Schema(
       match: [CATEGORY_SLUG, "Use lowercase letters, digits and single hyphens, like silk-kurta-maroon"],
     },
     colour: { type: String, trim: true, maxlength: 40 },
-    // Photo addresses, best first. The cart shows the first.
+    // Photos as their keys in the R2 bucket ("products/<id>.png"), best first; older ones may be full
+    // addresses (see imageKey in app/lib/product-view.ts). The cart shows the first.
     images: { type: [String], default: [] },
     // What the customer pays
     price: { type: Number, required: [true, "Enter the price"], min: [1, "Enter a price of at least ₹1"], validate: wholeRupees },

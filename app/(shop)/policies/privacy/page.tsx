@@ -80,8 +80,8 @@ export default async function PrivacyPolicyPage() {
             device&apos;s location is sent to Google to find the address. We don&apos;t keep it.
           </li>
           <li>
-            <b>Technical details:</b> when you use your current location, your IP address is kept for a minute to stop repeated
-            requests. Sign-in codes are stored scrambled (hashed) and deleted within an hour.
+            <b>Technical details:</b> to stop misuse, like guessing passwords or codes or asking for too many codes, we note your IP
+            address and when you made those requests. Your password and sign-in codes are stored only in scrambled (hashed) form.
           </li>
         </PolicyList>
       </PolicySection>
@@ -170,7 +170,10 @@ export default async function PrivacyPolicyPage() {
             Orders: kept after you delete your account, for our accounts, tax records and any questions about an order. They&apos;re no
             longer linked to a sign-in.
           </li>
-          <li>Sign-in sessions end after 30 days. Sign-in codes and IP address records are deleted automatically within an hour.</li>
+          <li>
+            Sign-in sessions end after 30 days. Sign-in codes are deleted soon after they expire, and IP address records within a day.
+            A network blocked for asking for too many codes is kept until we lift the block.
+          </li>
         </PolicyList>
       </PolicySection>
 
@@ -215,7 +218,7 @@ export default async function PrivacyPolicyPage() {
 
       <PolicySection id="security" title="Keeping it safe">
         <p>
-          The site is served only over a secure connection (HTTPS). Sign-in codes and sessions are stored scrambled, the sign-in cookie
+          The site is served only over a secure connection (HTTPS). Passwords, sign-in codes and sessions are stored scrambled, the sign-in cookie
           can&apos;t be read by scripts on the page, and payment details stay with Razorpay. No system is perfectly secure, but we work
           to keep your data safe.
         </p>

@@ -21,7 +21,7 @@ import {
 import { sendEmail } from "@/app/lib/mail";
 import { CANCEL_REASONS, formatOrderDate, isCancelReason, ORDER_STATUS_NAMES, type PlacedStatus } from "@/app/lib/order-rules";
 import { currentProductsFor, itemReturns, returnDeadline } from "@/app/lib/orders";
-import type { ProductReturns } from "@/app/lib/product-view";
+import { imageUrl, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
 import { getPolicyFacts } from "@/app/lib/shop-settings";
 import { ORDERS_EMAIL, SUPPORT_EMAIL } from "@/app/lib/site";
@@ -59,7 +59,7 @@ function emailItem(item: Order["items"][number]): EmailOrderItem {
   return {
     name: item.name,
     colour: item.colour ?? null,
-    image: item.image ?? null,
+    image: imageUrl(item.image),
     size: item.size,
     quantity: item.quantity,
     price: item.price,

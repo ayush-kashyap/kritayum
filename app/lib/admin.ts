@@ -6,6 +6,7 @@ import { unavailableResponse } from "@/app/lib/http";
 import { loginPathFor } from "@/app/lib/return-path";
 import { getCurrentUser } from "@/app/lib/session";
 import { isAdminEmail } from "./admin-access";
+import { passwordRequired } from "./account-api";
 
 export type Admin = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
 
@@ -22,6 +23,7 @@ export async function loadAdmin(path: string): Promise<Admin | null> {
   }
   if (!user) redirect(loginPathFor(path));
   if (!isAdminEmail(user.email)) notFound();
+  if (!user.passwordSetAt) redirect("/set-password");
   return user;
 }
 
@@ -36,6 +38,7 @@ export async function withAdmin(run: () => Promise<Response>): Promise<Response>
     if (!isAdminEmail(user.email)) {
       return Response.json({ error: "Only admins can do this.", reason: "not-admin" }, { status: 403 });
     }
+    if (!user.passwordSetAt) return passwordRequired();
     return await run();
   } catch (error) {
     if (isDatabaseUnavailable(error)) {

@@ -1,9 +1,12 @@
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { readJsonBody, tooManyCodesResponse, unavailableResponse } from "@/app/lib/http";
+import { codeNotSentResponse, codeSentResponse, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { CODE_VALID_MINUTES, normalizeEmail, sendLoginCode } from "@/app/lib/login-code";
+import { ipKey } from "@/app/lib/rate-limit";
 
-// Emails a 6-digit sign-in code. Works the same for new and existing customers,
-// so this route never reveals whether an email address has an account.
+// Emails a 6-digit code, to create an account or to set or reset its password. Works the same for
+// new and existing customers, so this route never reveals whether an email address has an account.
+// Limited per network (lib/code-guard.ts): 3 codes in 5 minutes, a wait that doubles with every
+// resend, and a block for good on the 6th resend in a row.
 export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
@@ -12,14 +15,14 @@ export async function POST(request: Request) {
   if (!email) return Response.json({ error: "Enter a valid email address" }, { status: 400 });
 
   try {
-    const result = await sendLoginCode(email);
-    if (!result.sent) return tooManyCodesResponse(result.reason, result.retryAfterSeconds);
-    return Response.json({ status: "sent", expiresInMinutes: CODE_VALID_MINUTES });
+    const result = await sendLoginCode(email, { network: ipKey(request) });
+    if (!result.sent) return codeNotSentResponse(result);
+    return codeSentResponse(result, CODE_VALID_MINUTES);
   } catch (error) {
     if (isDatabaseUnavailable(error)) {
-      return unavailableResponse("We can't send sign-in codes right now. Try again in a few minutes.");
+      return unavailableResponse("We can't send codes right now. Try again in a few minutes.");
     }
-    console.error("Couldn't send a sign-in code:", error);
+    console.error("Couldn't send a code:", error);
     return Response.json({ error: "We couldn't send the code. Try again in a moment." }, { status: 500 });
   }
 }

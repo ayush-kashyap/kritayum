@@ -18,7 +18,8 @@ import {
 } from "@/app/lib/custom-print";
 import { requireDatabase } from "@/app/lib/db";
 import { deleteStoredDesign, designUploadLink, designUrl, isDesignKeyOf, readStoredDesign } from "@/app/lib/r2";
-import { takeRateLimit } from "@/app/lib/rate-limit";
+import { waitText } from "@/app/lib/http";
+import { LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 import { DesignModel } from "@/app/models/design";
 import { ProductModel } from "@/app/models/product";
 
@@ -26,9 +27,6 @@ import { ProductModel } from "@/app/models/product";
 // one image for each place, then saved with the cart item when it's added to the cart. Only
 // signed-in customers can upload, so every design belongs to an account.
 
-// How many images one customer can upload in an hour, so the bucket can't be filled up
-const UPLOADS_PER_HOUR = 40;
-const HOUR_MS = 60 * 60 * 1000;
 
 type Problem = { problem: true; status: number; reason: string; error: string; area?: PrintArea };
 const problem = (status: number, reason: string, error: string, area?: PrintArea): Problem => ({
@@ -73,10 +71,13 @@ export async function startDesignUpload(userId: Types.ObjectId, body: Record<str
   if (!product.customisation) return notCustomisable();
   if (!product.customisation.areas.some((offered) => offered.area === area)) return areaGone(area);
 
-  const limit = await takeRateLimit("design-upload", String(userId), UPLOADS_PER_HOUR, HOUR_MS);
+  // So one customer can't fill up the bucket: 40 images an hour, 150 a day
+  const limit = await takeRateLimits([
+    [LIMITS.designUploadsPerAccount, String(userId)],
+    [LIMITS.designUploadsPerAccountDaily, String(userId)],
+  ]);
   if (!limit.allowed) {
-    const minutes = Math.ceil(limit.retryAfterSeconds / 60);
-    return problem(429, "too-many-uploads", `You've uploaded a lot of images in the last hour. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, area);
+    return problem(429, "too-many-uploads", `You've uploaded a lot of images just now. Try again in ${waitText(limit.retryAfterSeconds)}.`, area);
   }
   const link = await designUploadLink(String(userId), type, bytes);
   if (!link) return problem(503, "uploads-off", "Uploading designs isn't available right now. Try again later.", area);
@@ -196,7 +197,7 @@ export function toDesignView(design: DesignRow, customisation: Customisation | n
   for (const print of design.prints) {
     const offered = customisation.areas.find(({ area }) => area === print.area);
     if (!offered) return null;
-    prints.push({ area: offered.area, url: designUrl(print.key), name: print.name, width: print.width, height: print.height, price: offered.price });
+    prints.push({ area: offered.area, key: print.key, url: designUrl(print.key), name: print.name, width: print.width, height: print.height, price: offered.price });
   }
   return { id: String(design._id), prints, note: design.note ?? "", extra: prints.reduce((total, print) => total + print.price, 0) };
 }

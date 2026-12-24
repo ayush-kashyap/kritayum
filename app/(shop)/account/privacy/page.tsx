@@ -57,6 +57,13 @@ async function PrivacyDetails() {
         "A sign-in cookie on each device you use, which lasts 30 days or until you sign out. We keep only a scrambled copy that can't be used to sign in.",
     },
     {
+      label: "Password",
+      value: account.passwordSetAt
+        ? "Kept only in scrambled form that can't be turned back into your password."
+        : "Not created yet.",
+      link: { href: "/account/settings#password", text: "Change in Account center" },
+    },
+    {
       label: "Sign-in codes",
       value: "Kept only in scrambled form, and removed soon after they expire.",
     },

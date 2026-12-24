@@ -3,7 +3,7 @@
 
 import type { CustomisationSettings } from "./custom-print";
 import type { ProductSpecs } from "./product-specs";
-import { fromPhotoOrigin, R2_PUBLIC_URL, type ReturnPolicy } from "./product-view";
+import { imageKey, R2_PUBLIC_URL, type ReturnPolicy } from "./product-view";
 import type { SizeChart } from "./size-chart";
 
 // The sizes offered as buttons, in the order they're listed. Others can be typed in.
@@ -94,18 +94,17 @@ export function slugFrom(...parts: string[]) {
     .replace(/-+$/, "");
 }
 
-// Why a photo address can't be used, or null when it can. Only photos uploaded in the admin panel
-// (to the shop's R2 bucket) can be shown: the site refuses any other address.
-export function photoProblem(url: string) {
+// The bucket key of a product photo (saved as its key, or an older full address), or null when it
+// isn't a photo uploaded in the admin panel
+export function productPhotoKey(saved: string) {
+  const key = imageKey(saved);
+  return key?.startsWith("products/") ? key : null;
+}
+
+// Why a photo can't be used, or null when it can. Only photos uploaded in the admin panel (to the
+// shop's R2 bucket) can be shown: the site refuses anything else.
+export function photoProblem(saved: string) {
   if (!R2_PUBLIC_URL) return "Photos can't be shown until uploads are set up.";
-  if (!fromPhotoOrigin(url)) return "The shop can't show this photo: it wasn't uploaded here. Remove it and upload it again.";
-  try {
-    new URL(url);
-  } catch {
-    return "That isn't a complete photo address";
-  }
-  // The site only shows photo addresses without one (see images.remotePatterns in next.config.ts)
-  if (/[?#]/.test(url)) return "Remove the part of the photo address from the “?” or “#” on";
-  if (url.length > 500) return "That photo address is too long";
+  if (saved.length > 500 || !productPhotoKey(saved)) return "The shop can't show this photo: it wasn't uploaded here. Remove it and upload it again.";
   return null;
 }

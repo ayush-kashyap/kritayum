@@ -1,9 +1,11 @@
 import { withAccount } from "@/app/lib/account-api";
 import { getCart } from "@/app/lib/cart";
 import { OBJECT_ID } from "@/app/lib/cart-lines";
-import { readJsonBody } from "@/app/lib/http";
+import { readJsonBody, tooManyRequests, waitText } from "@/app/lib/http";
 import { CHECKOUT_KEY, isPaymentMethod } from "@/app/lib/order-rules";
 import { placeOrder } from "@/app/lib/orders";
+import { accountLimit, LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
+import { ORDERS_EMAIL } from "@/app/lib/site";
 
 // Places the signed-in customer's order for everything in their cart that can be bought:
 // { addressId, paymentMethod: "cod" | "online", expectedTotal, checkoutKey }. expectedTotal is the
@@ -29,9 +31,23 @@ export async function POST(request: Request) {
   }
 
   return withAccount(async (user) => {
+    const tries = await accountLimit([LIMITS.checkoutsPerAccount], user._id, "Too many tries to check out just now.");
+    if (tries) return tries;
+    const orders = await takeRateLimits([[LIMITS.ordersPerAccountDaily, String(user._id)]]);
+    if (!orders.allowed) {
+      return tooManyRequests(
+        orders.retryAfterSeconds,
+        `You've placed a lot of orders today. For a bulk order, write to ${ORDERS_EMAIL}. Or try again in ${waitText(orders.retryAfterSeconds)}.`,
+        "too-many-orders",
+      );
+    }
     const cart = await getCart();
-    const placed = await placeOrder({ user, cart, addressId, paymentMethod, expectedTotal, checkoutKey });
+    const placed = await placeOrder({ user, cart, addressId, paymentMethod, expectedTotal, checkoutKey }).catch(async (error: unknown) => {
+      await orders.giveBack();
+      throw error;
+    });
     if (placed.result === "problem") {
+      await orders.giveBack();
       return Response.json({ error: placed.error, reason: placed.reason }, { status: placed.status });
     }
     if (placed.result === "placed") return Response.json({ status: "placed", number: placed.number }, { status: 201 });

@@ -12,7 +12,7 @@ import {
   PRINT_AREAS,
   type CustomisationSettings,
 } from "./custom-print";
-import { MAX_PHOTOS, MAX_SIZES, photoProblem, type AdminProduct } from "./product-form";
+import { MAX_PHOTOS, MAX_SIZES, photoProblem, productPhotoKey, type AdminProduct } from "./product-form";
 import { SPEC_FIELDS, specsFrom, type SpecField } from "./product-specs";
 import { RETURN_POLICIES, type ReturnPolicy } from "./product-view";
 import { MAX_STOCK } from "./stock";
@@ -33,7 +33,8 @@ export function toAdminProduct(row: ProductRow): AdminProduct {
     mrp: row.mrp ?? null,
     shippingFee: row.shippingFee ?? null,
     sizes: row.sizes,
-    images: row.images,
+    // Keys, also for photos saved as full addresses before, so saving again stores keys
+    images: row.images.map((saved) => productPhotoKey(saved) ?? saved),
     category: row.category ?? null,
     description: row.description ?? "",
     ...specsFrom(row),
@@ -195,12 +196,13 @@ export function readProductInput(body: Record<string, unknown>, categories: Menu
     else values.sizes = body.sizes.map((size) => size.trim()).filter(Boolean);
   }
   if ("images" in body) {
-    const images = isStringList(body.images) ? [...new Set(body.images.map((url) => url.trim()).filter(Boolean))] : null;
+    const images = isStringList(body.images) ? body.images.map((saved) => saved.trim()).filter(Boolean) : null;
     const problem = images?.map(photoProblem).find(Boolean);
-    if (!images) fields.images = "Give the photos as a list of addresses";
+    if (!images) fields.images = "Give the photos as a list";
     else if (images.length > MAX_PHOTOS) fields.images = `Add at most ${MAX_PHOTOS} photos`;
     else if (problem) fields.images = problem;
-    else values.images = images;
+    // Saved as keys in the bucket, never as addresses (see imageKey in product-view.ts)
+    else values.images = [...new Set(images.map((saved) => productPhotoKey(saved)!))];
   }
   // Products added before categories can still be hidden or shown without one
   if ("category" in body || creating) {

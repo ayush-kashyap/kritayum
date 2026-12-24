@@ -1,13 +1,17 @@
 import { applyCoupon, removeCoupon, withCart, type CouponChange } from "@/app/lib/cart";
 import { isCouponCode, normalizeCode } from "@/app/lib/coupon-rules";
 import { NO_SUCH_COUPON } from "@/app/lib/coupons";
-import { readJsonBody } from "@/app/lib/http";
+import { readJsonBody, tooManyRequests } from "@/app/lib/http";
 
 // The coupon on the signed-in customer's cart. Guests sign in first: coupons are kept with the
 // account's cart, and many depend on the customer's orders.
 
 function answer(change: CouponChange) {
-  if (change.result === "problem") return Response.json({ error: change.error, reason: change.reason }, { status: change.status });
+  if (change.result === "problem") {
+    const { error, reason, status, retryAfterSeconds } = change;
+    if (retryAfterSeconds) return tooManyRequests(retryAfterSeconds, error, reason);
+    return Response.json({ error, reason }, { status });
+  }
   const { coupon, total } = change.cart;
   return Response.json({ coupon, total });
 }
