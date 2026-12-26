@@ -7,7 +7,7 @@ import { primaryButtonClass, secondaryButtonClass } from "@/app/components/forms
 import { loadAdmin } from "@/app/lib/admin";
 import { EMAILS_PAGE_SIZE, listSentEmails } from "@/app/lib/admin-emails";
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { emailSendingReady } from "@/app/lib/resend";
+import { emailSendingReady } from "@/app/lib/mail";
 import { AdminUnavailable, formatDateTime } from "../admin-ui";
 import { audienceLabel, EmailStatusBadge, resultLabel } from "./email-ui";
 
@@ -31,7 +31,7 @@ const pageHref = (page: number) => (page > 1 ? `/v1/admin/emails?page=${page}` :
 
 async function EmailList({ searchParams }: { searchParams: PageProps<"/v1/admin/emails">["searchParams"] }) {
   const requested = Math.max(1, Number.parseInt(one((await searchParams).page), 10) || 1);
-  const admin = await loadAdmin(pageHref(requested));
+  const admin = await loadAdmin("emails", pageHref(requested));
   const list = admin && (await readList(requested));
   if (!list) return <AdminUnavailable />;
   const { emails, total, page, pageCount } = list;
@@ -41,7 +41,7 @@ async function EmailList({ searchParams }: { searchParams: PageProps<"/v1/admin/
     <>
       {!emailSendingReady() && (
         <p className="mb-5 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-destructive">
-          Email sending isn&apos;t set up yet. Add RESEND_API_KEY and MAIL_FROM to the site&apos;s settings, then restart the site.
+          Email sending isn&apos;t set up yet. Add the Brevo SMTP settings (SMTP_HOST, SMTP_USER, SMTP_PASS) and MAIL_FROM to the site&apos;s settings, then restart the site.
         </p>
       )}
       {emails.length === 0 ? (

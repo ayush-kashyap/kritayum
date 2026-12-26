@@ -26,7 +26,7 @@ async function Menu({ searchParams }: { searchParams: PageProps<"/v1/admin/menu"
   // ?path=/women/western-wear opens that category, as the Edit buttons in the shop do
   const { path } = await searchParams;
   const focusPath = typeof path === "string" && path.startsWith("/") ? path : null;
-  const admin = await loadAdmin(adminMenuPath(focusPath ?? undefined));
+  const admin = await loadAdmin("menu", adminMenuPath(focusPath ?? undefined));
   const menu = admin && (await readMenu());
   if (!menu) return <AdminUnavailable />;
   return <MenuEditor menu={menu} focusPath={focusPath} />;

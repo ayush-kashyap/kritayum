@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { Download, Palette } from "lucide-react";
 import { formatRupees } from "@/app/lib/cart-rules";
+import PrintPreviewButton from "@/app/components/print-preview-button";
 import { PRINT_AREA_INFO, printsSharp, type DesignView } from "@/app/lib/custom-print";
 
 // The squares behind a design, so a clear background shows as clear
@@ -13,6 +14,8 @@ const checkerboard = {
 // and what printing there costs, and the customer's note. forShop adds what the shop needs to print
 // it: the file's name and size, how sharp it will print, and a link to the full image.
 export default function DesignSummary({ design, forShop = false, className = "mt-3" }: { design: DesignView; forShop?: boolean; className?: string }) {
+  // The places the shop marked on a product photo, which can be previewed there
+  const marked = design.prints.flatMap(({ area, url, spot }) => (spot && url ? [{ area, src: url, spot }] : []));
   return (
     <div className={`rounded-xl border border-primary/20 bg-primary/5 p-3 ${className}`}>
       <p className="flex items-center gap-1.5 text-sm font-bold text-brand">
@@ -68,6 +71,7 @@ export default function DesignSummary({ design, forShop = false, className = "mt
           {design.note}
         </p>
       )}
+      {marked.length > 0 && <PrintPreviewButton prints={marked} forShop={forShop} />}
     </div>
   );
 }

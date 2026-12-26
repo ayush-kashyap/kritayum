@@ -17,10 +17,11 @@ import { countdownText, GENERIC_ERROR, sendJson, today, wrongCodeText, type ApiD
 import { PASSWORD_MIN, passwordProblem } from "@/app/lib/password-rules";
 import { SUPPORT_EMAIL } from "@/app/lib/site";
 
-// sign-in: email and password. The rest is the emailed-code path, to create an account ("create")
-// or to set or reset a password ("reset"): email, then code, then the details or the password.
+// sign-in: email and password, the usual way in. The rest is the emailed-code path, to sign in with
+// a code instead ("code"), to create an account ("create") or to set or reset a password ("reset"):
+// email, then code, then the details or the password when they're needed.
 type Step = "sign-in" | "email" | "code" | "profile" | "password";
-type Intent = "create" | "reset";
+type Intent = "create" | "reset" | "code";
 type Field = "name" | "gender" | "dob" | "password" | "confirm";
 
 const submitClass = `${primaryButtonClass} mt-6 w-full`;
@@ -125,8 +126,8 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
     setBusy(false);
     if (status === 200 && data.user) return leave();
     setError(data.error ?? GENERIC_ERROR);
-    // Accounts made before passwords have none yet: the way in is to set one
-    if (data.reason === "wrong-password") setNotice("Signed in with an emailed code before? Choose Forgot password? to set a password.");
+    // Accounts made before passwords have none yet: a code leads to setting one
+    if (data.reason === "wrong-password") setNotice("No password yet, or forgotten it? Sign in with an emailed code instead.");
   }
 
   // The answer to asking for a code, whichever step asked
@@ -158,7 +159,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
     setBusy(true);
     setError(null);
     setNotice(null);
-    const { status, data } = await postJson("/api/auth/request-code", { email });
+    const { status, data } = await postJson("/api/auth/request-code", { email, signIn: intent === "code" });
     setBusy(false);
     codeAnswer(status, data, isResend);
   }
@@ -195,7 +196,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
         ? { email, code: codeToCheck, name, gender, dob, password }
         : finish === "password"
           ? { email, code: codeToCheck, password }
-          : { email, code: codeToCheck };
+          : { email, code: codeToCheck, signIn: intent === "code" };
     const { status, data } = await postJson("/api/auth/verify-code", body);
     setBusy(false);
 
@@ -329,6 +330,11 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
           <SubmitButton busy={working} busyLabel={leaving ? "Signing you in…" : "Signing in…"} className={submitClass}>
             Sign in
           </SubmitButton>
+          <p className="mt-4 text-center">
+            <button type="button" className={`${textButtonClass} text-sm`} disabled={working} onClick={() => goTo("email", "code")}>
+              Sign in with an emailed code instead
+            </button>
+          </p>
           <p className="mt-6 text-center text-foreground/80">
             New to Kritayum?{" "}
             <button type="button" className={`${textButtonClass} font-bold`} disabled={working} onClick={() => goTo("email", "create")}>
@@ -345,10 +351,12 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
             void requestCode(false);
           }}
         >
-          <StepHeading title={intent === "create" ? "Create your account" : "Reset your password"}>
+          <StepHeading title={intent === "create" ? "Create your account" : intent === "code" ? "Sign in with a code" : "Reset your password"}>
             {intent === "create"
               ? "We'll email you a 6-digit code to confirm your email. Then you'll choose a password."
-              : "We'll email you a 6-digit code. Then you can choose a new password."}
+              : intent === "code"
+                ? "We'll email you a 6-digit code to sign in with. Your password is the quicker way next time."
+                : "We'll email you a 6-digit code. Then you can choose a new password."}
           </StepHeading>
           {emailField(true)}
           {messages}
@@ -362,7 +370,7 @@ export default function LoginForm({ returnPath }: { returnPath: string }) {
           </SubmitButton>
           <p className="mt-6 text-center">
             <button type="button" className={textButtonClass} disabled={working} onClick={() => goTo("sign-in")}>
-              Back to sign in
+              {intent === "code" ? "Sign in with your password" : "Back to sign in"}
             </button>
           </p>
         </form>

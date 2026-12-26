@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "New coupon" };
 export const instant = true;
 
 async function NewCouponForm() {
-  const admin = await loadAdmin("/v1/admin/coupons/new");
+  const admin = await loadAdmin("coupons", "/v1/admin/coupons/new");
   if (!admin) return <AdminUnavailable />;
   return <CouponForm categories={await getCategoryTree()} />;
 }

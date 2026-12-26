@@ -63,7 +63,7 @@ async function readList(params: ListParams) {
 async function ProductList({ searchParams }: { searchParams: PageProps<"/v1/admin/products">["searchParams"] }) {
   const rawParams = await searchParams;
   const params = readParams(rawParams);
-  const admin = await loadAdmin(listHref(params));
+  const admin = await loadAdmin("products", listHref(params));
   const list = admin && (await readList(params));
   if (!list) return <AdminUnavailable />;
   const { products, total, page, pageCount } = list;
@@ -288,9 +288,9 @@ export default function AdminProductsPage({ searchParams }: PageProps<"/v1/admin
   );
 }
 
-// How its stock stands, for a product whose stock is counted: sizes sold out and running low
+// How its stock stands: sizes sold out and running low, or that it isn't counted
 function StockSummary({ product }: { product: AdminProduct }) {
-  if (!product.trackStock) return null;
+  if (!product.trackStock) return <span className="block text-xs text-muted-foreground">Stock not counted</span>;
   const gone = product.sizes.filter((size) => (product.stock[size] ?? 0) <= 0);
   const low = product.sizes.filter((size) => {
     const left = product.stock[size] ?? 0;

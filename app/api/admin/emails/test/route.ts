@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  return withAdmin(async () => {
+  return withAdmin("emails", async () => {
     const admin = (await getCurrentUser())!;
     return sendTestEmail(body, { email: admin.email, name: admin.name });
   });

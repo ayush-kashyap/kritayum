@@ -46,6 +46,7 @@ import {
   PRINT_NOTE_MAX,
   type CustomisationSettings,
   type PrintArea,
+  type PrintSpot,
 } from "@/app/lib/custom-print";
 import {
   MAX_PHOTO_BYTES,
@@ -64,6 +65,7 @@ import { MAX_PACK_OF, SPEC_FIELDS, SPECS, specsFrom, type ProductSpecs } from "@
 import { imageUrl, percentOff, returnSummary, type ReturnPolicy } from "@/app/lib/product-view";
 import { stockNote } from "@/app/lib/stock";
 import DescriptionEditor from "./description-editor";
+import PrintSpotEditor from "./print-spot-editor";
 import SizeChartEditor, { chartFrom, draftFrom, type SizeChartDraft } from "./size-chart-editor";
 
 // The specifications are text as typed, empty when not filled in
@@ -76,7 +78,8 @@ type Values = ProductSpecs & {
   mrp: string;
   shippingFee: string;
   sizes: string[];
-  // Whether stock is counted, and each size's pieces left as typed: digits only, empty for 0
+  // Whether stock is counted, and each size's pieces left as typed: digits only, empty until entered
+  // (each size needs a count while stock is counted; 0 is one)
   trackStock: boolean;
   stock: Record<string, string>;
   // null when it has none
@@ -99,27 +102,30 @@ type Values = ProductSpecs & {
 };
 
 // The custom print settings as typed: every place, chosen or not, with its price as digits (empty
-// when not filled in), so unticking a place and ticking it again keeps its price
-type CustomisationDraft = Omit<CustomisationSettings, "areas"> & { areas: Record<PrintArea, { on: boolean; price: string }> };
+// when not filled in) and where it is on a photo, so unticking a place and ticking it again keeps both
+type CustomisationDraft = Omit<CustomisationSettings, "areas"> & {
+  areas: Record<PrintArea, { on: boolean; price: string; spot: PrintSpot | null }>;
+};
 
 function customisationDraft(settings: CustomisationSettings): CustomisationDraft {
   const areas = Object.fromEntries(
     PRINT_AREAS.map((area) => {
       const found = settings.areas.find((option) => option.area === area);
-      return [area, { on: Boolean(found), price: found ? String(found.price) : "" }];
+      return [area, { on: Boolean(found), price: found ? String(found.price) : "", spot: found?.spot ?? null }];
     }),
   ) as CustomisationDraft["areas"];
   return { ...settings, areas };
 }
 
-// What the form sends: the places ticked, with their prices. Turned off, a place without a price is
-// left out rather than refused, so it can be saved half set up.
-function customisationBody(draft: CustomisationDraft) {
+// What the form sends: the places ticked, with their prices and where they are on a photo still there.
+// Turned off, a place without a price is left out rather than refused, so it can be saved half set up.
+function customisationBody(draft: CustomisationDraft, images: string[]) {
   return {
     enabled: draft.enabled,
     areas: PRINT_AREAS.filter((area) => draft.areas[area].on && (draft.enabled || draft.areas[area].price !== "")).map((area) => ({
       area,
       price: draft.areas[area].price === "" ? null : Number(draft.areas[area].price),
+      spot: draft.areas[area].spot && images.includes(draft.areas[area].spot.image) ? draft.areas[area].spot : null,
     })),
     required: draft.required,
     noReturns: draft.noReturns,
@@ -164,7 +170,8 @@ function valuesFrom(product?: AdminProduct): Values {
       mrp: "",
       shippingFee: "",
       sizes: [],
-      trackStock: false,
+      // Counted unless the admin ticks No stock count needed
+      trackStock: true,
       stock: {},
       sizeChart: null,
       images: [],
@@ -240,6 +247,9 @@ function orderSizes(sizes: string[]) {
   const custom = sizes.filter((size) => !SIZE_PRESETS.includes(size));
   return [...SIZE_PRESETS.filter((size) => sizes.includes(size)), ...custom];
 }
+
+// The first size's stock box has the field's own id, so a stock problem with no size to point at focuses it
+const stockInputId = (index: number) => (index === 0 ? "product-stock" : `product-stock-${index}`);
 
 const onlyDigits = (text: string) => text.replace(/\D/g, "").slice(0, 7);
 
@@ -451,11 +461,14 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
       shippingFee: values.shippingFee === "" ? null : Number(values.shippingFee),
       sizes: values.sizes,
       trackStock: values.trackStock,
-      // Only while it's counted: turned off, the counts stay as they are
+      // Only while it's counted: turned off, the counts stay as they are. Sizes left empty aren't sent,
+      // and the shop asks for them.
       ...(values.trackStock
         ? {
             stock: Object.fromEntries(
-              values.sizes.map((size) => [size, { from: size in stockFrom ? Math.max(0, stockFrom[size]) : null, to: Number(values.stock[size] || 0) }]),
+              values.sizes
+                .filter((size) => (values.stock[size] ?? "") !== "")
+                .map((size) => [size, { from: size in stockFrom ? Math.max(0, stockFrom[size]) : null, to: Number(values.stock[size]) }]),
             ),
           }
         : {}),
@@ -470,7 +483,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
       returnPolicy: values.returnPolicy || null,
       returnDays: values.returnDays === "" ? null : Number(values.returnDays),
       returnNote: values.returnNote.trim() || null,
-      customisation: customisationBody(values.customisation),
+      customisation: customisationBody(values.customisation, values.images),
       visible: values.visible,
     };
     const { status, data } = await sendJson<{ product: AdminProduct }>(
@@ -500,7 +513,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
     setFieldErrors(fields);
     setError(data.fields ? "Check the highlighted details." : (data.error ?? GENERIC_ERROR));
     const firstProblem = FIELDS.find((field) => fields[field]);
-    // For the category, the first of its lists still to choose from; for custom print, a price still to fill in
+    // For the category, the first of its lists still to choose from; for custom print, a price still to
+    // fill in; for stock, the first size without a count
+    const uncounted = values.trackStock ? values.sizes.findIndex((size) => (values.stock[size] ?? "") === "") : -1;
     const unpriced = PRINT_AREAS.find((area) => values.customisation.areas[area].on && values.customisation.areas[area].price === "");
     const focusId =
       firstProblem === "category"
@@ -508,7 +523,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           "product-category")
         : firstProblem === "customisation" && values.customisation.enabled && unpriced
           ? `product-print-${unpriced}`
-          : firstProblem && `product-${firstProblem}`;
+          : firstProblem === "stock" && uncounted >= 0
+            ? stockInputId(uncounted)
+            : firstProblem && `product-${firstProblem}`;
     if (focusId) document.getElementById(focusId)?.focus();
   }
 
@@ -786,69 +803,81 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           {errorFor("sizes")}
 
           <div className="mt-6 border-t pt-5">
-            <div className="flex items-start gap-3">
+            {values.trackStock && (
+              <>
+                <p className={labelClass}>Pieces in stock, for each size</p>
+                <p id="product-stock-hint" className={hintClass}>
+                  Required for every size. Printed pieces come from the same stock: each size is the blank it&apos;s printed on. A size with
+                  none left shows as sold out.
+                </p>
+                {values.sizes.length === 0 ? (
+                  <p className={`${hintClass} mt-3`}>Choose its sizes first.</p>
+                ) : (
+                  <>
+                    <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" aria-describedby={describe("stock", "product-stock-hint")}>
+                      {values.sizes.map((size, index) => {
+                        const typed = values.stock[size] ?? "";
+                        const left = Number(typed || 0);
+                        const note = stockNote(left);
+                        const missing = typed === "";
+                        return (
+                          <li key={size} className={`rounded-xl border p-3 ${missing && fieldErrors.stock ? "border-destructive" : "border-primary/30"}`}>
+                            <label htmlFor={stockInputId(index)} className="text-sm font-bold">
+                              {size}
+                            </label>
+                            <input
+                              id={stockInputId(index)}
+                              className={`${inputClass} h-10`}
+                              inputMode="numeric"
+                              required
+                              value={typed}
+                              aria-invalid={Boolean(fieldErrors.stock) && missing}
+                              aria-describedby={fieldErrors.stock ? "product-stock-error" : undefined}
+                              aria-label={`Pieces in stock in size ${size}`}
+                              onChange={(event) => update({ stock: { ...values.stock, [size]: onlyDigits(event.target.value).slice(0, 5) } }, "stock")}
+                            />
+                            <p
+                              className={`mt-1 text-xs font-bold ${missing ? "text-muted-foreground" : left <= 0 ? "text-destructive" : note ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
+                            >
+                              {missing ? "Enter a number, 0 if none" : (note ?? "In stock")}
+                            </p>
+                            {(stockFrom[size] ?? 0) < 0 && (
+                              <p className="mt-0.5 text-xs text-destructive">
+                                {-stockFrom[size]} more sold than were left
+                              </p>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className={hintClass} aria-live="polite">
+                      {values.sizes.reduce((total, size) => total + Number(values.stock[size] || 0), 0).toLocaleString("en-IN")} pieces in
+                      all. Orders placed while this page is open are counted too: saving changes each size by what you change here.
+                    </p>
+                  </>
+                )}
+              </>
+            )}
+            <div className={`flex items-start gap-3 ${values.trackStock ? "mt-5" : ""}`}>
               <input
                 id="product-trackStock"
                 type="checkbox"
                 className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
-                checked={values.trackStock}
+                checked={!values.trackStock}
                 aria-describedby="product-trackStock-hint"
-                onChange={(event) => update({ trackStock: event.target.checked }, "trackStock")}
+                onChange={(event) => update({ trackStock: !event.target.checked }, "trackStock")}
               />
               <div>
                 <label htmlFor="product-trackStock" className="cursor-pointer font-bold">
-                  Count stock for each size
+                  No stock count needed
                 </label>
                 <p id="product-trackStock-hint" className={`${hintClass} mt-1`}>
-                  A size with none left shows as sold out and can&apos;t be bought. Orders take from it when they&apos;re placed (or paid
-                  for online), and cancelled orders give it back. Off, every size can always be bought.
+                  {values.trackStock
+                    ? "Tick it for pieces you can always supply, like ones made to order. Orders take from the stock when they're placed (or paid for online), and cancelled orders give it back."
+                    : "Every size can always be bought, plain or printed. Untick it to enter the pieces you have of each size."}
                 </p>
               </div>
             </div>
-            {values.trackStock &&
-              (values.sizes.length === 0 ? (
-                <p className={`${hintClass} mt-3`}>Choose its sizes first.</p>
-              ) : (
-                <>
-                  <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" aria-describedby={describe("stock")}>
-                    {values.sizes.map((size, index) => {
-                      const left = Number(values.stock[size] || 0);
-                      const note = stockNote(left);
-                      return (
-                        <li key={size} className="rounded-xl border border-primary/30 p-3">
-                          <label htmlFor={index === 0 ? "product-stock" : `product-stock-${index}`} className="text-sm font-bold">
-                            {size}
-                          </label>
-                          <input
-                            id={index === 0 ? "product-stock" : `product-stock-${index}`}
-                            className={`${inputClass} h-10`}
-                            inputMode="numeric"
-                            placeholder="0"
-                            value={values.stock[size] ?? ""}
-                            aria-invalid={Boolean(fieldErrors.stock)}
-                            aria-label={`Pieces left in size ${size}`}
-                            onChange={(event) => update({ stock: { ...values.stock, [size]: onlyDigits(event.target.value).slice(0, 5) } }, "stock")}
-                          />
-                          <p
-                            className={`mt-1 text-xs font-bold ${left <= 0 ? "text-destructive" : note ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
-                          >
-                            {note ?? "In stock"}
-                          </p>
-                          {(stockFrom[size] ?? 0) < 0 && (
-                            <p className="mt-0.5 text-xs text-destructive">
-                              {-stockFrom[size]} more sold than were left
-                            </p>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <p className={hintClass} aria-live="polite">
-                    {values.sizes.reduce((total, size) => total + Number(values.stock[size] || 0), 0).toLocaleString("en-IN")} pieces in
-                    all. Orders placed while this page is open are counted too: saving changes each size by what you change here.
-                  </p>
-                </>
-              ))}
             {errorFor("stock")}
           </div>
         </Section>
@@ -1311,6 +1340,15 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                   print on.
                 </p>
               </fieldset>
+
+              {chosenAreas.length > 0 && (
+                <PrintSpotEditor
+                  areas={chosenAreas}
+                  spots={Object.fromEntries(chosenAreas.map((area) => [area, custom.areas[area].spot]))}
+                  images={values.images}
+                  onChange={(area, spot) => updateArea(area, { spot })}
+                />
+              )}
 
               <div className="mt-6 space-y-4">
                 {(

@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight, CircleAlert } from "lucide-react";
 import { Loading, PageHeading, Skeleton } from "@/app/(shop)/account/account-ui";
-import { primaryButtonClass } from "@/app/components/forms/styles";
 import { loadAdmin } from "@/app/lib/admin";
-import { adminProductCounts, latestAdminProducts } from "@/app/lib/admin-products";
-import { isDatabaseUnavailable } from "@/app/lib/db";
-import { AdminUnavailable, formatDate, PriceText, ProductThumb, StatusBadge } from "./admin-ui";
+import { ADMIN_AREAS, AREA_LABELS, canUse, ROLES, type AdminArea, type StaffRole } from "@/app/lib/staff-roles";
+import { AdminUnavailable } from "./admin-ui";
+import { CouponsSection, EmailsSection, hasShopCards, OrdersSection, ProductsSection, SectionSkeleton, ShopCards } from "./dashboard";
 
 // In full: the layout's " | Kritayum admin" only reaches the pages in folders below it
 export const metadata: Metadata = { title: { absolute: "Overview | Kritayum admin" } };
@@ -15,129 +14,113 @@ export const metadata: Metadata = { title: { absolute: "Overview | Kritayum admi
 // The heading shows at once; the numbers load in behind it
 export const instant = true;
 
-const LATEST = 5;
+// Where each part of the panel starts
+const AREA_PATHS: Record<AdminArea, string> = {
+  orders: "/v1/admin/orders",
+  products: "/v1/admin/products",
+  coupons: "/v1/admin/coupons",
+  menu: "/v1/admin/menu",
+  emails: "/v1/admin/emails",
+  settings: "/v1/admin/settings",
+  team: "/v1/admin/team",
+};
 
-async function readOverview() {
-  try {
-    const [counts, latest] = await Promise.all([adminProductCounts(), latestAdminProducts(LATEST)]);
-    return { counts, latest };
-  } catch (error) {
-    if (isDatabaseUnavailable(error)) return null;
-    throw error;
-  }
-}
-
-async function Overview() {
-  const admin = await loadAdmin("/v1/admin");
-  const overview = admin && (await readOverview());
-  if (!overview) return <AdminUnavailable />;
-  const { counts, latest } = overview;
-
-  const stats = [
-    { label: "In the shop", value: counts.visible, href: "/v1/admin/products?status=visible" },
-    { label: "Hidden", value: counts.hidden, href: "/v1/admin/products?status=hidden" },
-    { label: "With a discount", value: counts.onSale, href: "/v1/admin/products?status=on-sale" },
-    { label: "All products", value: counts.total, href: "/v1/admin/products" },
-  ];
-
+// Who's signed in: their role, what it covers, and a note when a page they opened isn't part of it.
+// viewing: a super admin viewing the panel as role.
+function RoleCard({ role, denied, viewing }: { role: StaffRole; denied: AdminArea | null; viewing: boolean }) {
+  const { label, description, areas } = ROLES[role];
   return (
-    <>
-      <h2 className="sr-only">Products</h2>
-      <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {stats.map((stat) => (
-          <li key={stat.label}>
+    <section aria-labelledby="your-role" className="rounded-2xl border bg-card p-5 sm:p-6">
+      {denied && (
+        <p role="alert" className="mb-4 flex items-start gap-2 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {viewing ? (
+            <>
+              {label}, the role you&apos;re viewing the panel as, doesn&apos;t include {AREA_LABELS[denied]}.
+            </>
+          ) : (
+            <>Your role doesn&apos;t include {AREA_LABELS[denied]}. Ask someone who manages the team if you need it.</>
+          )}
+        </p>
+      )}
+      <h2 id="your-role" className="text-lg font-bold text-brand">
+        {viewing ? <>You&apos;re viewing the panel as {label}</> : <>You&apos;re signed in as {label}</>}
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      <ul className="mt-4 flex flex-wrap gap-2">
+        {areas.map((area) => (
+          <li key={area}>
             <Link
-              href={stat.href}
-              className="block h-full rounded-2xl border bg-card p-5 hover:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              href={AREA_PATHS[area]}
+              className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-3 py-1.5 text-sm font-bold text-brand hover:border-primary focus-visible:outline-2 focus-visible:outline-ring"
             >
-              <span className="block text-3xl font-bold text-brand">{stat.value}</span>
-              <span className="mt-1 block text-sm text-muted-foreground">{stat.label}</span>
+              {AREA_LABELS[area]}
+              <ArrowRight className="size-3.5" aria-hidden="true" />
             </Link>
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
 
-      {counts.total === 0 ? (
-        <section aria-labelledby="no-products" className="mt-8 rounded-2xl border border-dashed p-6 sm:p-8">
-          <h2 id="no-products" className="text-xl font-bold text-brand">
-            No products yet
-          </h2>
-          <p className="mt-2 max-w-prose text-muted-foreground">
-            Until you add your first product, the home page shows sample products so you can see how it looks. They
-            go away as soon as you add one.
-          </p>
-          <Link href="/v1/admin/products/new" className={`${primaryButtonClass} mt-5 inline-flex`}>
-            <Plus className="size-5" aria-hidden="true" />
-            Add your first product
-          </Link>
-        </section>
-      ) : (
-        <section aria-labelledby="latest-products" className="mt-10">
-          <div className="flex items-end justify-between gap-4">
-            <h2 id="latest-products" className="text-xl font-bold text-brand">
-              Latest products
-            </h2>
-            <Link href="/v1/admin/products" className="flex items-center gap-1 text-sm font-bold text-brand hover:underline">
-              See all products
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-          </div>
-          <ul className="mt-4 divide-y rounded-2xl border bg-card">
-            {latest.map((product) => (
-              <li key={product.id}>
-                <Link
-                  href={`/v1/admin/products/${product.id}`}
-                  className="flex items-center gap-4 px-4 py-3 hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5"
-                >
-                  <ProductThumb images={product.images} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold">{product.name}</span>
-                    <span className="block text-sm text-muted-foreground">Added {formatDate(product.createdAt)}</span>
-                  </span>
-                  <span className="hidden text-sm sm:block">
-                    <PriceText price={product.price} mrp={product.mrp} />
-                  </span>
-                  <StatusBadge visible={product.visible} />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+async function Overview({ searchParams }: { searchParams: PageProps<"/v1/admin">["searchParams"] }) {
+  const { denied: asked } = await searchParams;
+  const denied = ADMIN_AREAS.find((area) => area === asked) ?? null;
+  const admin = await loadAdmin(null, denied ? `/v1/admin?denied=${denied}` : "/v1/admin");
+  if (!admin) return <AdminUnavailable />;
+  const { role } = admin;
+  // One section per part of the panel the role includes; each loads on its own
+  return (
+    <div className="space-y-10">
+      <RoleCard role={role} denied={denied} viewing={role !== admin.realRole} />
+      {canUse(role, "orders") && (
+        <Suspense fallback={<SectionSkeleton />}>
+          <OrdersSection role={role} />
+        </Suspense>
       )}
-    </>
+      {canUse(role, "products") && (
+        <Suspense fallback={<SectionSkeleton />}>
+          <ProductsSection role={role} />
+        </Suspense>
+      )}
+      {canUse(role, "coupons") && (
+        <Suspense fallback={<SectionSkeleton />}>
+          <CouponsSection role={role} />
+        </Suspense>
+      )}
+      {canUse(role, "emails") && (
+        <Suspense fallback={<SectionSkeleton />}>
+          <EmailsSection role={role} />
+        </Suspense>
+      )}
+      {hasShopCards(role) && (
+        <Suspense fallback={<SectionSkeleton />}>
+          <ShopCards role={role} />
+        </Suspense>
+      )}
+    </div>
   );
 }
 
 function OverviewSkeleton() {
   return (
     <Loading label="Loading the overview…">
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="h-24 rounded-2xl" />
-        ))}
+      <Skeleton className="h-36 rounded-2xl" />
+      <div className="mt-10">
+        <SectionSkeleton />
       </div>
-      <Skeleton className="mt-10 h-7 w-48" />
-      <Skeleton className="mt-4 h-64 rounded-2xl" />
     </Loading>
   );
 }
 
-export default function AdminOverviewPage() {
+export default function AdminOverviewPage({ searchParams }: PageProps<"/v1/admin">) {
   return (
     <>
-      <PageHeading
-        title="Overview"
-        description="Your shop's products at a glance."
-        action={
-          <Link href="/v1/admin/products/new" className={primaryButtonClass}>
-            <Plus className="size-5" aria-hidden="true" />
-            Add product
-          </Link>
-        }
-      />
+      <PageHeading title="Overview" description="Your shop at a glance: the parts your role includes." />
       <div className="mt-8">
         <Suspense fallback={<OverviewSkeleton />}>
-          <Overview />
+          <Overview searchParams={searchParams} />
         </Suspense>
       </div>
     </>

@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  return withAdmin(async () => {
+  return withAdmin("products", async () => {
     const { type, size } = body;
     if (typeof type !== "string" || typeof size !== "number" || !Number.isFinite(size)) {
       return fieldErrorsResponse({ images: "Choose a photo to upload" });

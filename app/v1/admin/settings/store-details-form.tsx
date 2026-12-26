@@ -54,7 +54,16 @@ const PAGES: { href: string; title: string; needs: { field: Field; label: string
 ];
 
 // The shop's own details, which the policy pages state
-export default function StoreDetailsForm({ details, cancellationCharge }: { details: StoreDetails; cancellationCharge: number }) {
+// canOpenOrders: whether the role can open the Orders page, where the cancellation charge is set
+export default function StoreDetailsForm({
+  details,
+  cancellationCharge,
+  canOpenOrders,
+}: {
+  details: StoreDetails;
+  cancellationCharge: number;
+  canOpenOrders: boolean;
+}) {
   const router = useRouter();
   const [saved, setSaved] = useState(() => toValues(details));
   const [values, setValues] = useState(saved);
@@ -279,9 +288,13 @@ export default function StoreDetailsForm({ details, cancellationCharge }: { deta
           </ul>
           <p className={`${hintClass} mt-4 border-t pt-4`}>
             The cancellation charge ({formatRupees(cancellationCharge)}) is on the{" "}
-            <Link href="/v1/admin/orders" className="font-bold text-brand underline underline-offset-4">
-              Orders
-            </Link>{" "}
+            {canOpenOrders ? (
+              <Link href="/v1/admin/orders" className="font-bold text-brand underline underline-offset-4">
+                Orders
+              </Link>
+            ) : (
+              "Orders"
+            )}{" "}
             page.
           </p>
         </section>

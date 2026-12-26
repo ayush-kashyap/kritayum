@@ -4,7 +4,7 @@ import { Loading, PageHeading, SectionSkeleton } from "@/app/(shop)/account/acco
 import { loadAdmin } from "@/app/lib/admin";
 import { audienceCounts, findSentEmail } from "@/app/lib/admin-emails";
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { emailSenders } from "@/app/lib/resend";
+import { emailSenders } from "@/app/lib/mail";
 import { AdminUnavailable, BackLink } from "../../admin-ui";
 import EmailComposer, { type ComposerStart } from "../email-composer";
 
@@ -27,7 +27,7 @@ async function readComposer(fromId: string) {
 async function Composer({ searchParams }: { searchParams: PageProps<"/v1/admin/emails/new">["searchParams"] }) {
   // ?from=<id>: starts from an email sent before ("Use as a new email" on its page)
   const fromId = one((await searchParams).from);
-  const admin = await loadAdmin(fromId ? `/v1/admin/emails/new?from=${encodeURIComponent(fromId)}` : "/v1/admin/emails/new");
+  const admin = await loadAdmin("emails", fromId ? `/v1/admin/emails/new?from=${encodeURIComponent(fromId)}` : "/v1/admin/emails/new");
   const found = admin && (await readComposer(fromId));
   if (!admin || !found) return <AdminUnavailable />;
   const start: ComposerStart | undefined = found.earlier
@@ -57,7 +57,7 @@ export default function NewEmailPage({ searchParams }: PageProps<"/v1/admin/emai
       <BackLink href="/v1/admin/emails">All emails</BackLink>
       <PageHeading
         title="New email"
-        description="Write it here and it's sent in the shop's email design, through Resend. Check the preview, or send yourself a test first."
+        description="Write it here and it's sent in the shop's email design, through Brevo. Check the preview, or send yourself a test first."
       />
       <div className="mt-8">
         <Suspense

@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { HydratedDocument } from "mongoose";
 import { fieldErrorsResponse } from "@/app/lib/admin";
 import { OBJECT_ID } from "@/app/lib/cart-lines";
@@ -12,12 +12,12 @@ import {
   type EmailContent,
   type EmailSender,
 } from "@/app/lib/emails/composed-email";
-import { BATCH_SIZE, emailSenders, resendSettings, sendBatch, type OutgoingEmail } from "@/app/lib/resend";
+import { emailSenders, mailSettings, sendAdminEmail, type OutgoingEmail } from "@/app/lib/mail";
 import { EmailPreferenceModel } from "@/app/models/email-preference";
 import { SentEmailModel, type SentEmail } from "@/app/models/sent-email";
 import { UserModel } from "@/app/models/user";
 
-// The emails written in the admin panel: who they go to, sending them through Resend, and the
+// The emails written in the admin panel: who they go to, sending them through Brevo, and the
 // list of what was sent. The email itself is made in emails/composed-email.ts.
 
 // A send that hasn't moved for this long stopped part way (the server restarted, say), and the
@@ -141,14 +141,15 @@ const contentOf = (email: SentEmail): EmailContent => ({
 
 // The email for one person. No unsubscribe link or List-Unsubscribe headers: they mark it as bulk
 // mail, which Gmail files under Promotions. (Earlier links keep working; unsubscribed people are skipped.)
-function outgoing(content: EmailContent, from: string, person: Person, tag: string): OutgoingEmail {
+function outgoing(content: EmailContent, from: string, person: Person): OutgoingEmail {
   const rendered = renderComposedEmail(content, { name: person.name, customer: person.customer, unsubscribeUrl: null });
-  return { from, to: person.email, ...rendered, tags: [{ name: "sent_email", value: tag }] };
+  return { from, to: person.email, ...rendered };
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// People emailed together: the mailer spreads them over its few open connections
+const GROUP_SIZE = 10;
 
-// Sends to everyone still waiting, a batch at a time, saving after each batch so the email's page
+// Sends to everyone still waiting, a group at a time, saving after each group so the email's page
 // always shows how far it got
 async function sendToPending(email: HydratedDocument<SentEmail>) {
   email.attempts = (email.attempts ?? 0) + 1;
@@ -168,30 +169,29 @@ async function sendToPending(email: HydratedDocument<SentEmail>) {
   // Emails sent before the sender could be chosen went from MAIL_FROM
   const from = email.from || emailSenders()[0].from;
 
-  for (let start = 0; start < ready.length; start += BATCH_SIZE) {
-    const batch = ready.slice(start, start + BATCH_SIZE);
-    if (start > 0) await wait(150);
-    const result = await sendBatch(
-      batch.map((person) =>
-        outgoing(content, from, { email: person.email, name: person.name ?? null, customer: person.customer ?? false }, email.id),
+  for (let start = 0; start < ready.length; start += GROUP_SIZE) {
+    const group = ready.slice(start, start + GROUP_SIZE);
+    const results = await Promise.all(
+      group.map((person) =>
+        sendAdminEmail(outgoing(content, from, { email: person.email, name: person.name ?? null, customer: person.customer ?? false })),
       ),
-      `sent-email-${email.id}-${email.attempts}-${start / BATCH_SIZE}`,
     );
-    if (result.ok) {
-      batch.forEach((person, index) => {
-        person.status = "sent";
-        person.resendId = result.ids[index] || undefined;
-        person.error = undefined;
-      });
-    } else {
-      const left = result.stop ? ready.slice(start) : batch;
-      for (const person of left) {
+    results.forEach((result, index) => {
+      const person = group[index];
+      person.status = result.ok ? "sent" : "failed";
+      person.messageId = result.ok ? result.messageId || undefined : undefined;
+      person.error = result.ok ? undefined : result.error;
+    });
+    // Every later email would fail the same way: the rest wait for "send to the rest"
+    const stop = results.find((result) => !result.ok && result.stop);
+    if (stop && !stop.ok) {
+      for (const person of ready.slice(start + GROUP_SIZE)) {
         person.status = "failed";
-        person.error = result.error;
+        person.error = stop.error;
       }
     }
     await email.save();
-    if (!result.ok && result.stop) break;
+    if (stop) break;
   }
 
   const counts = countRecipients(email.recipients);
@@ -209,7 +209,7 @@ function countRecipients(recipients: { status?: string | null }[]) {
 
 const notSetUpResponse = () =>
   Response.json(
-    { error: "Email sending isn't set up. Add RESEND_API_KEY and MAIL_FROM to the settings.", reason: "not-set-up" },
+    { error: "Email sending isn't set up. Add SMTP_HOST and MAIL_FROM to the settings.", reason: "not-set-up" },
     { status: 503 },
   );
 
@@ -266,7 +266,7 @@ export async function createAndSend(body: Record<string, unknown>, sentBy: strin
 export async function sendToTheRest(id: string) {
   if (!OBJECT_ID.test(id)) return notFoundResponse();
   await requireDatabase();
-  if (!resendSettings()) return notSetUpResponse();
+  if (!mailSettings()) return notSetUpResponse();
   // Only one send at a time for each email: this claims it, unless a send is under way
   const claimed = await SentEmailModel.findOneAndUpdate(
     {
@@ -305,8 +305,8 @@ export async function sendTestEmail(body: Record<string, unknown>, admin: { emai
   if (Object.keys(problems).length > 0) return fieldErrorsResponse(problems);
   if (!sender || "fields" in sender) return notSetUpResponse();
   await requireDatabase();
-  const email = outgoing(content, sender.sender.from, { email: admin.email, name: admin.name, customer: true }, "test");
-  const result = await sendBatch([{ ...email, subject: `[Test] ${email.subject}` }], `test-email-${randomUUID()}`);
+  const email = outgoing(content, sender.sender.from, { email: admin.email, name: admin.name, customer: true });
+  const result = await sendAdminEmail({ ...email, subject: `[Test] ${email.subject}` });
   if (!result.ok) return Response.json({ error: result.error, reason: "send-failed" }, { status: 502 });
   return Response.json({ sentTo: admin.email });
 }

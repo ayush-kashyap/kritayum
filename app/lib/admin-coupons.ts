@@ -145,20 +145,24 @@ export type CouponOrder = { number: string; placedAt: string; status: PlacedStat
 // How many orders the coupon's page lists
 const RECENT_ORDERS = 10;
 
-export async function findAdminCoupon(id: string) {
+// withOrders: also the latest orders that used it, which hold customers' names. Only for roles
+// that include Orders (see lib/staff-roles.ts); for the rest they aren't even read.
+export async function findAdminCoupon(id: string, { withOrders }: { withOrders: boolean }) {
   if (!OBJECT_ID.test(id)) return null;
   await requireDatabase();
   const row = await CouponModel.findById(id).lean<CouponRow>();
   if (!row) return null;
   const [usage, orders, products] = await Promise.all([
     usageFor([row._id]),
-    OrderModel.find(
-      { "coupon.couponId": row._id, status: { $in: [...PLACED_STATUSES] } },
-      { number: 1, createdAt: 1, status: 1, total: 1, "coupon.discount": 1, "address.fullName": 1 },
-    )
-      .sort({ createdAt: -1 })
-      .limit(RECENT_ORDERS)
-      .lean(),
+    withOrders
+      ? OrderModel.find(
+          { "coupon.couponId": row._id, status: { $in: [...PLACED_STATUSES] } },
+          { number: 1, createdAt: 1, status: 1, total: 1, "coupon.discount": 1, "address.fullName": 1 },
+        )
+          .sort({ createdAt: -1 })
+          .limit(RECENT_ORDERS)
+          .lean()
+      : [],
     productChoices((row.products ?? []).map(String)),
   ]);
   const coupon = toAdminCoupon(row, usage.get(String(row._id)));

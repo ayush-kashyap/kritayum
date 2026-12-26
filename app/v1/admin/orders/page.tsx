@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Printer, Search } from "lucide-react";
 import { formatPhone, Loading, PageHeading, Skeleton } from "@/app/(shop)/account/account-ui";
 import { OrderStatusBadge } from "@/app/(shop)/account/orders/order-ui";
 import { secondaryButtonClass } from "@/app/components/forms/styles";
@@ -11,8 +11,10 @@ import { countAdminOrders, listAdminOrders, ORDER_FILTERS, PAGE_SIZE, type Order
 import { formatRupees } from "@/app/lib/cart-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { ORDER_STATUS_NAMES, PAYMENT_METHOD_NAMES } from "@/app/lib/order-rules";
+import { MAX_RECEIPTS } from "@/app/lib/receipts";
 import { getShopSettings } from "@/app/lib/shop-settings";
 import { AdminUnavailable, formatDateTime } from "../admin-ui";
+import { canUse } from "@/app/lib/staff-roles";
 import CancellationCharge from "./cancellation-charge";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -67,7 +69,7 @@ async function readList(params: ListParams) {
 
 async function OrderList({ searchParams }: { searchParams: PageProps<"/v1/admin/orders">["searchParams"] }) {
   const params = readParams(await searchParams);
-  const admin = await loadAdmin(listHref(params));
+  const admin = await loadAdmin("orders", listHref(params));
   const found = admin && (await readList(params));
   if (!found) return <AdminUnavailable />;
   const { list, counts, settings } = found;
@@ -99,24 +101,32 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/v1/admin/
           </ul>
         </nav>
 
-        <Form action="/v1/admin/orders" role="search" className="flex w-full gap-2 lg:max-w-md">
-          {params.filter !== "all" && <input type="hidden" name="status" value={params.filter} />}
-          <label htmlFor="order-search" className="sr-only">
-            Search orders
-          </label>
-          <input
-            id="order-search"
-            name="q"
-            type="search"
-            defaultValue={params.search}
-            placeholder="Order number, name, mobile, email, coupon or tracking number"
-            className="h-11 min-w-0 flex-1 rounded-xl border border-primary/50 bg-transparent px-4 text-base placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/60 focus:outline-none"
-          />
-          <button type="submit" className={`${secondaryButtonClass} h-11 px-4`}>
-            <Search className="size-4" aria-hidden="true" />
-            <span className="sr-only">Search</span>
-          </button>
-        </Form>
+        <div className="flex flex-wrap items-center gap-3">
+          <Form action="/v1/admin/orders" role="search" className="flex w-full gap-2 lg:max-w-md">
+            {params.filter !== "all" && <input type="hidden" name="status" value={params.filter} />}
+            <label htmlFor="order-search" className="sr-only">
+              Search orders
+            </label>
+            <input
+              id="order-search"
+              name="q"
+              type="search"
+              defaultValue={params.search}
+              placeholder="Order number, name, mobile, email, coupon or tracking number"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-primary/50 bg-transparent px-4 text-base placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-ring/60 focus:outline-none"
+            />
+            <button type="submit" className={`${secondaryButtonClass} h-11 px-4`}>
+              <Search className="size-4" aria-hidden="true" />
+              <span className="sr-only">Search</span>
+            </button>
+          </Form>
+          {(params.filter === "placed" || params.filter === "packed") && counts[params.filter] > 0 && (
+            <Link href={`/v1/admin/orders/receipts?status=${params.filter}`} className={`${secondaryButtonClass} h-11`}>
+              <Printer className="size-4" aria-hidden="true" />
+              Print {counts[params.filter] === 1 ? "its receipt" : `all ${Math.min(counts[params.filter], MAX_RECEIPTS)} receipts`}
+            </Link>
+          )}
+        </div>
       </div>
 
       {orders.length === 0 ? (
@@ -226,9 +236,12 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/v1/admin/
         </>
       )}
 
-      <div className="mt-10 max-w-2xl">
-        <CancellationCharge charge={settings.cancellationCharge} />
-      </div>
+      {/* A shop setting, so only for roles that can change the settings */}
+      {admin && canUse(admin.role, "settings") && (
+        <div className="mt-10 max-w-2xl">
+          <CancellationCharge charge={settings.cancellationCharge} />
+        </div>
+      )}
     </>
   );
 }

@@ -63,7 +63,7 @@ type ComposerProps = {
 
 const BLANK: EmailContent = { subject: "", heading: "", message: "", greeting: true, buttonLabel: "", buttonUrl: "" };
 
-// Writes an email in the shop's template, shows it as it will look, and sends it through Resend
+// Writes an email in the shop's template, shows it as it will look, and sends it through Brevo
 export default function EmailComposer(props: ComposerProps) {
   // Next keeps a page that's been left alive but hidden, with whatever was typed in it. Once an email
   // is sent, the composer starts over as soon as it's out of sight, so "New email" opens empty next time.
@@ -626,7 +626,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
           </h2>
           {!ready && (
             <p className="mb-4 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-              Email sending isn&apos;t set up yet. Add RESEND_API_KEY and MAIL_FROM to the site&apos;s settings, then
+              Email sending isn&apos;t set up yet. Add the Brevo SMTP settings (SMTP_HOST, SMTP_USER, SMTP_PASS) and MAIL_FROM to the site&apos;s settings, then
               restart the site.
             </p>
           )}

@@ -197,7 +197,16 @@ export function toDesignView(design: DesignRow, customisation: Customisation | n
   for (const print of design.prints) {
     const offered = customisation.areas.find(({ area }) => area === print.area);
     if (!offered) return null;
-    prints.push({ area: offered.area, key: print.key, url: designUrl(print.key), name: print.name, width: print.width, height: print.height, price: offered.price });
+    prints.push({
+      area: offered.area,
+      key: print.key,
+      url: designUrl(print.key),
+      name: print.name,
+      width: print.width,
+      height: print.height,
+      price: offered.price,
+      spot: offered.spot,
+    });
   }
   return { id: String(design._id), prints, note: design.note ?? "", extra: prints.reduce((total, print) => total + print.price, 0) };
 }

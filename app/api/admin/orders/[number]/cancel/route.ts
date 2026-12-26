@@ -15,7 +15,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/order
   }
   if (reason.length > 300) return Response.json({ error: "Keep the reason to 300 characters", fields: { reason: "Keep it to 300 characters" } }, { status: 400 });
   const { from } = body;
-  return withAdmin(async () => {
+  return withAdmin("orders", async () => {
     const result = await cancelOrderByShop(number, { from, reason });
     if (result.result === "done") return Response.json({ status: "cancelled" });
     return Response.json({ error: result.error, reason: result.reason }, { status: result.status });

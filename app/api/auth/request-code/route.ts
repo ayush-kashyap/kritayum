@@ -3,8 +3,10 @@ import { codeNotSentResponse, codeSentResponse, readJsonBody, unavailableRespons
 import { CODE_VALID_MINUTES, normalizeEmail, sendLoginCode } from "@/app/lib/login-code";
 import { limitKeys } from "@/app/lib/rate-limit";
 
-// Emails a 6-digit code, to create an account or to set or reset its password. Works the same for
-// new and existing customers, so this route never reveals whether an email address has an account.
+// Emails a 6-digit code: { email, signIn? }. It creates an account, sets or resets its password, or,
+// with signIn: true, signs in to an account that has a password (the email is worded for that).
+// Works the same for new and existing customers, so this route never reveals whether an email
+// address has an account.
 // Limited per device and per email address: 3 codes in 5 minutes and 6 a day, with a wait that
 // doubles with every resend (see sendLoginCode).
 export async function POST(request: Request) {
@@ -15,7 +17,7 @@ export async function POST(request: Request) {
   if (!email) return Response.json({ error: "Enter a valid email address" }, { status: 400 });
 
   try {
-    const result = await sendLoginCode(email, { from: await limitKeys(request) });
+    const result = await sendLoginCode(email, { from: await limitKeys(request), signingIn: body.signIn === true });
     if (!result.sent) return codeNotSentResponse(result);
     return codeSentResponse(result, CODE_VALID_MINUTES);
   } catch (error) {

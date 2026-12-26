@@ -8,7 +8,7 @@ import { secondaryButtonClass } from "@/app/components/forms/styles";
 import { loadAdmin } from "@/app/lib/admin";
 import { findSentEmail, type SentEmailDetails } from "@/app/lib/admin-emails";
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { senderAddress } from "@/app/lib/resend";
+import { senderAddress } from "@/app/lib/mail";
 import { AdminUnavailable, BackLink, formatDateTime } from "../../admin-ui";
 import EmailPreview from "../email-preview";
 import { audienceLabel, EmailStatusBadge } from "../email-ui";
@@ -61,7 +61,7 @@ function SentNote({ email }: { email: SentEmailDetails }) {
 async function EmailDetails({ params, searchParams }: PageProps<"/v1/admin/emails/[id]">) {
   const { id } = await params;
   const justSent = one((await searchParams).sent) === "1";
-  const admin = await loadAdmin(`/v1/admin/emails/${id}`);
+  const admin = await loadAdmin("emails", `/v1/admin/emails/${id}`);
   const found = admin && (await readEmail(id));
   if (!found) return <AdminUnavailable />;
   const { email } = found;

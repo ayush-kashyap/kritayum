@@ -60,10 +60,11 @@ async function dailyWait(email: string, from: CodeRequester) {
 // entered or a day passes. Codes for every purpose share one record per address: any code proves
 // the same thing, that whoever enters it can read that inbox. name greets the customer; by default
 // it's the name on the account that uses this email. "sign-in" picks the wording for the account
-// (see CodePurpose).
+// (see CodePurpose); signingIn says the customer asked for a code to sign in rather than to reset
+// their password, so an account with one is sent the sign-in wording.
 export async function sendLoginCode(
   email: string,
-  { purpose = "sign-in", name, from }: { purpose?: CodePurpose; name?: string; from: CodeRequester },
+  { purpose = "sign-in", name, from, signingIn = false }: { purpose?: CodePurpose; name?: string; from: CodeRequester; signingIn?: boolean },
 ): Promise<SendResult> {
   await requireDatabase();
   const existing = await LoginCodeModel.findOne({ email }).lean();
@@ -145,7 +146,8 @@ export async function sendLoginCode(
     // Returning customers are greeted by name. The email only goes to the address's owner,
     // so this doesn't reveal to anyone else whether the address has an account.
     const account = name && purpose !== "sign-in" ? null : await UserModel.findOne({ email }, { name: 1, passwordSetAt: 1 }).lean();
-    const wording: CodePurpose = purpose !== "sign-in" ? purpose : !account ? "sign-up" : account.passwordSetAt ? "reset-password" : "set-password";
+    const wording: CodePurpose =
+      purpose !== "sign-in" ? purpose : !account ? "sign-up" : !account.passwordSetAt ? "set-password" : signingIn ? "sign-in" : "reset-password";
     await sendLoginCodeEmail(email, code, CODE_VALID_MINUTES, { name: name ?? account?.name, purpose: wording });
   } catch (error) {
     // The email never went out, so the customer shouldn't have to wait or lose one of their codes

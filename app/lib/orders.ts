@@ -23,7 +23,7 @@ import {
   type RequestReason,
   type RequestStatus,
 } from "@/app/lib/order-rules";
-import type { DesignView, PrintArea } from "@/app/lib/custom-print";
+import { readPrintSpot, type DesignView, type PrintArea } from "@/app/lib/custom-print";
 import { imageKey, imageUrl, readReturns, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
 import { giveBackStock, showStockNow, stockRecord, takeStock, type StockPiece } from "@/app/lib/stock-moves";
@@ -82,7 +82,8 @@ const boughtItems = (order: OrderDocument) =>
 function orderDesign(design: DesignView) {
   return {
     designId: design.id,
-    prints: design.prints.map(({ area, key, name, width, height, price }) => ({ area, key, name, width, height, price })),
+    // spot: where the place was on the product's photo then, so the order's preview stays as it was bought
+    prints: design.prints.map(({ area, key, name, width, height, price, spot }) => ({ area, key, name, width, height, price, spot: spot ?? undefined })),
     note: design.note || undefined,
     extra: design.extra,
   };
@@ -351,7 +352,8 @@ export type OrderItemRow = {
 export type OrderDesignRow = {
   designId: unknown;
   // url: only on orders placed before images were saved as keys
-  prints: { area: string; key: string; url?: string | null; name: string; width: number; height: number; price: number }[];
+  // spot: left out on orders placed before previews, or when the place wasn't marked on a photo
+  prints: { area: string; key: string; url?: string | null; name: string; width: number; height: number; price: number; spot?: unknown }[];
   note?: string | null;
   extra: number;
 };
@@ -452,7 +454,16 @@ export function toOrderDesignView(design: OrderDesignRow | null | undefined): De
   if (!design) return null;
   return {
     id: String(design.designId),
-    prints: design.prints.map(({ area, key, name, width, height, price }) => ({ area: area as PrintArea, key, url: imageUrl(key) ?? "", name, width, height, price })),
+    prints: design.prints.map(({ area, key, name, width, height, price, spot }) => ({
+      area: area as PrintArea,
+      key,
+      url: imageUrl(key) ?? "",
+      name,
+      width,
+      height,
+      price,
+      spot: readPrintSpot(spot),
+    })),
     note: design.note ?? "",
     extra: design.extra,
   };

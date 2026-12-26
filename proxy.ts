@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isAdminEmail, isAdminPath } from "@/app/lib/admin-access";
+import { isAdminPath, staffRoleFor } from "@/app/lib/admin-access";
 import { isCategoryPath } from "@/app/lib/category-store";
 import { CATEGORY_ROUTE } from "@/app/lib/category-tree";
 import { isDatabaseUnavailable } from "@/app/lib/db";
@@ -71,7 +71,8 @@ async function categoryPage(request: NextRequest) {
 }
 
 // The admin panel is checked in full here, with the database: signed-out visitors go to sign-in,
-// and anyone who isn't an admin gets a real 404, as if the panel weren't there. The pages check again.
+// and anyone not on the team gets a real 404, as if the panel weren't there. The pages check again,
+// with the role.
 async function adminPage(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   // With the query, so an admin link like /v1/admin/menu?path=/men opens where it pointed after signing in
@@ -86,7 +87,8 @@ async function adminPage(request: NextRequest) {
       return response;
     }
     const user = await UserModel.findById(session.user, { email: 1 }).lean();
-    if (user && isAdminEmail(user.email)) return NextResponse.next();
+    // Anyone on the team gets in; each page then checks their role includes it
+    if (user && (await staffRoleFor(user.email))) return NextResponse.next();
     // No page has this address, so Next.js answers with its 404 page
     return NextResponse.rewrite(new URL("/_no-admin-access", request.url));
   } catch (error) {

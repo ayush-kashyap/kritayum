@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from "react";
 import { adminMenuPath } from "@/app/lib/admin-links";
 import type { MenuCategory } from "@/app/lib/category-tree";
-import { AdminEditLink, useIsAdmin } from "./admin-edit";
+import { AdminEditLink, useCanEdit } from "./admin-edit";
 
 // A mouse passing over the menu on its way elsewhere doesn't open it
 const OPEN_DELAY_MS = 120;
@@ -26,7 +26,8 @@ export default function MegaMenu({ categories }: { categories: MenuCategory[] })
   const pinned = useRef(false);
   // The path of the top item whose drop-down is open
   const [open, setOpen] = useState<string | null>(null);
-  const isAdmin = useIsAdmin();
+  // The menu strip makes room for its Edit menu button
+  const isAdmin = useCanEdit("menu");
 
   const stopTimer = () => window.clearTimeout(timer.current);
   const close = () => {

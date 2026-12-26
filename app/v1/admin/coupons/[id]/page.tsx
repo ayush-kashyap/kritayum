@@ -11,6 +11,7 @@ import { formatRupees } from "@/app/lib/cart-rules";
 import { getCategoryTree } from "@/app/lib/categories";
 import { couponStatus, describeCoupon } from "@/app/lib/coupon-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
+import { canUse } from "@/app/lib/staff-roles";
 import { AdminUnavailable, BackLink, formatDate, formatDateTime } from "../../admin-ui";
 import CouponForm from "../coupon-form";
 import { CouponStatusBadge, usesText } from "../coupon-ui";
@@ -21,9 +22,9 @@ export const metadata: Metadata = { title: "Edit coupon" };
 // The back link shows at once; the coupon loads in behind it
 export const instant = true;
 
-async function readCoupon(id: string) {
+async function readCoupon(id: string, withOrders: boolean) {
   try {
-    const [found, tree] = await Promise.all([findAdminCoupon(id), getCategoryTree()]);
+    const [found, tree] = await Promise.all([findAdminCoupon(id, { withOrders }), getCategoryTree()]);
     return { found, tree };
   } catch (error) {
     if (isDatabaseUnavailable(error)) return null;
@@ -33,8 +34,9 @@ async function readCoupon(id: string) {
 
 async function EditCoupon({ params }: PageProps<"/v1/admin/coupons/[id]">) {
   const { id } = await params;
-  const admin = await loadAdmin(`/v1/admin/coupons/${id}`);
-  const read = admin && (await readCoupon(id));
+  const admin = await loadAdmin("coupons", `/v1/admin/coupons/${id}`);
+  // The orders that used it only for roles that include Orders
+  const read = admin && (await readCoupon(id, canUse(admin.role, "orders")));
   if (!read) return <AdminUnavailable />;
   const { found, tree } = read;
   if (!found) notFound();

@@ -33,12 +33,48 @@ export const MIN_DESIGN_PIXELS = 300;
 export const MAX_DESIGN_PIXELS = 12000;
 export const MAX_FILE_NAME = 120;
 
+// Where a place is on one of the product's photos, for the preview of a customer's design: image is
+// the photo's key in the bucket, and x, y, w and h the box, as fractions of the photo's width and height
+export type PrintSpot = { image: string; x: number; y: number; w: number; h: number };
+
+// The smallest a box can be, as a fraction of the photo, so it can still be seen and dragged
+export const MIN_SPOT = 0.03;
+
+// A box to start from when a place is first marked on a photo of the front (or the back), centred
+// as most photos are. The wearer's left is on the right of a front photo.
+export const DEFAULT_SPOTS: Record<PrintArea, Omit<PrintSpot, "image">> = {
+  front: { x: 0.33, y: 0.3, w: 0.34, h: 0.36 },
+  back: { x: 0.33, y: 0.28, w: 0.34, h: 0.4 },
+  "left-chest": { x: 0.55, y: 0.3, w: 0.12, h: 0.1 },
+  "left-sleeve": { x: 0.74, y: 0.3, w: 0.08, h: 0.09 },
+  "right-sleeve": { x: 0.18, y: 0.3, w: 0.08, h: 0.09 },
+};
+
+const fraction = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1;
+
+// A saved or sent box, checked, or null when it isn't a whole one inside the photo. Rounded to four
+// places, a tenth of a pixel on the largest photos.
+export function readPrintSpot(value: unknown): PrintSpot | null {
+  if (!value || typeof value !== "object") return null;
+  const { image, x, y, w, h } = value as Record<string, unknown>;
+  if (typeof image !== "string" || !image || image.length > 300 || /\s/.test(image)) return null;
+  if (![x, y, w, h].every(fraction)) return null;
+  const round = (n: number) => Math.round(n * 10_000) / 10_000;
+  const spot = { image, x: round(x as number), y: round(y as number), w: round(w as number), h: round(h as number) };
+  if (spot.w < MIN_SPOT || spot.h < MIN_SPOT || spot.x + spot.w > 1.0001 || spot.y + spot.h > 1.0001) return null;
+  return spot;
+}
+
+// Prints sit at the top of these places, under the collar, as printers place them; elsewhere in the middle
+export const TOP_ALIGNED_AREAS: readonly PrintArea[] = ["front", "back"];
+
 // How a product can be customised, as the admin panel edits it. Turning it off keeps the places and
 // prices, ready for turning it on again.
 export type CustomisationSettings = {
   enabled: boolean;
-  // In PRINT_AREAS order; price in whole rupees, 0 when printing there is free
-  areas: { area: PrintArea; price: number }[];
+  // In PRINT_AREAS order; price in whole rupees, 0 when printing there is free. spot: where the place
+  // is on a photo, for previews; null until it's marked.
+  areas: { area: PrintArea; price: number; spot: PrintSpot | null }[];
   // Sold only with a design: it can't be bought plain
   required: boolean;
   // Printed pieces can't be returned or replaced, whatever the product's own policy
@@ -54,7 +90,7 @@ export type Customisation = Omit<CustomisationSettings, "enabled">;
 
 type SavedCustomisation = {
   enabled?: boolean | null;
-  areas?: { area?: string | null; price?: number | null }[] | null;
+  areas?: { area?: string | null; price?: number | null; spot?: unknown }[] | null;
   required?: boolean | null;
   noReturns?: boolean | null;
   note?: string | null;
@@ -65,7 +101,7 @@ export function customisationSettings(saved: SavedCustomisation): CustomisationS
   if (!saved) return NO_CUSTOMISATION;
   const areas = PRINT_AREAS.flatMap((area) => {
     const found = saved.areas?.find((option) => option.area === area);
-    return found && Number.isInteger(found.price) ? [{ area, price: found.price as number }] : [];
+    return found && Number.isInteger(found.price) ? [{ area, price: found.price as number, spot: readPrintSpot(found.spot) }] : [];
   });
   return {
     enabled: saved.enabled === true,
@@ -117,8 +153,9 @@ export function designPixelsProblem(width: number, height: number) {
 export const printsSharp = (area: PrintArea, width: number, height: number) => Math.max(width, height) >= PRINT_AREA_INFO[area].sharpPixels;
 
 // One design in one place, as carts and orders show it: key, its file in the bucket, and url, where
-// it's shown from here. price: what printing there added, per piece.
-export type PrintView = { area: PrintArea; key: string; url: string; name: string; width: number; height: number; price: number };
+// it's shown from here. price: what printing there added, per piece. spot: where the place is on the
+// product's photo, for the preview; null when the shop hadn't marked it.
+export type PrintView = { area: PrintArea; key: string; url: string; name: string; width: number; height: number; price: number; spot: PrintSpot | null };
 
 // A customer's design for an item: what's printed where, with their note. extra: what printing adds
 // to each piece's price.

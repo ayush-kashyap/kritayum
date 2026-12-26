@@ -217,7 +217,8 @@ function fill(template: string, values: Record<string, string>) {
 // What the code is for. Each purpose has its own subject and wording, so a code to delete an
 // account never looks like a sign-in code. The sign-in wording is the original template's.
 // From the sign-in page, the purpose follows the account: none yet ("sign-up"), one made before
-// passwords ("set-password") or one with a password ("reset-password"). The email goes only to the
+// passwords ("set-password") or one with a password ("reset-password", or "sign-in" when the code
+// was asked for to sign in with). The email goes only to the
 // address's owner, so saying which doesn't tell anyone else whether the address has an account.
 export type CodePurpose = "sign-in" | "sign-up" | "set-password" | "reset-password" | "change-email" | "delete-account";
 
@@ -226,7 +227,7 @@ const PURPOSES: Record<CodePurpose, { subject: string; heading: string; intro: s
     subject: "is your Kritayum sign-in code",
     heading: "A moment to verify.",
     intro: "Please use the verification code below to securely access your account.",
-    message: "We received a request to verify your email address. Enter this code to complete the process.",
+    message: "We received a request to sign in to your Kritayum account with this code. If it wasn't you, ignore this email: nobody can sign in without it.",
   },
   "sign-up": {
     subject: "is your code to create your Kritayum account",

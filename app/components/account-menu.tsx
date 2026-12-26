@@ -8,8 +8,9 @@ import { loginPathFor } from "@/app/lib/return-path";
 import { signOut } from "@/app/lib/sign-out";
 
 // The signed-in customer, or null when signed out. name is null when the session
-// couldn't be checked because the database is down. isAdmin adds the admin panel to the menu.
-export type HeaderAccount = { name: string | null; email: string | null; isAdmin: boolean } | null;
+// couldn't be checked because the database is down. isAdmin adds the admin panel to the menu, and
+// role (such as "Manager") shows their role on the team.
+export type HeaderAccount = { name: string | null; email: string | null; isAdmin: boolean; role?: string | null } | null;
 
 // Time to move the mouse from the icon onto the menu before it closes
 const CLOSE_DELAY_MS = 200;
@@ -148,6 +149,12 @@ export default function AccountMenu({ account, inAdmin = false }: { account: Hea
                     </>
                   ) : (
                     <p className="font-bold text-brand">You&apos;re signed in</p>
+                  )}
+                  {account.role && (
+                    <p className="mt-2 text-xs font-bold tracking-wider text-brand uppercase">
+                      <span className="sr-only">Role: </span>
+                      {account.role}
+                    </p>
                   )}
                 </div>
                 <div className="py-1">

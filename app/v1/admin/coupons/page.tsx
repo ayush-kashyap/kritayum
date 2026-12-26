@@ -56,7 +56,7 @@ async function readList(params: ListParams) {
 async function CouponList({ searchParams }: { searchParams: PageProps<"/v1/admin/coupons">["searchParams"] }) {
   const raw = await searchParams;
   const params = readParams(raw);
-  const admin = await loadAdmin(listHref(params));
+  const admin = await loadAdmin("coupons", listHref(params));
   const found = admin && (await readList(params));
   if (!found) return <AdminUnavailable />;
   const { list, totals, tree } = found;

@@ -1,7 +1,7 @@
 import "server-only";
 import { deleteModel, Schema, model, models, type InferSchemaType } from "mongoose";
 import { CATEGORY_SLUG } from "@/app/lib/category-tree";
-import { MAX_PRINT_PRICE, PRINT_AREAS, PRINT_NOTE_MAX } from "@/app/lib/custom-print";
+import { MAX_PRINT_PRICE, MIN_SPOT, PRINT_AREAS, PRINT_NOTE_MAX } from "@/app/lib/custom-print";
 import { MAX_RETURN_DAYS, MAX_SHIPPING_FEE, TEXT_LIMITS } from "@/app/lib/product-form";
 import { MAX_PACK_OF, SPECS, type SpecField } from "@/app/lib/product-specs";
 import { RETURN_POLICIES } from "@/app/lib/product-view";
@@ -45,6 +45,20 @@ const sizeChartSchema = new Schema(
   { _id: false },
 );
 
+// A box on a product photo: the photo's key, and the box as fractions of its width and height (see
+// PrintSpot in custom-print.ts)
+const spotFraction = { type: Number, required: true, min: 0, max: 1 };
+const printSpotSchema = new Schema(
+  {
+    image: { type: String, required: true, trim: true, maxlength: 300 },
+    x: spotFraction,
+    y: spotFraction,
+    w: { ...spotFraction, min: MIN_SPOT },
+    h: { ...spotFraction, min: MIN_SPOT },
+  },
+  { _id: false },
+);
+
 // Where customers can print their own design on it, and what each place costs (see custom-print.ts)
 const customisationSchema = new Schema(
   {
@@ -61,6 +75,8 @@ const customisationSchema = new Schema(
               max: [MAX_PRINT_PRICE, `Keep each printing price to ₹${MAX_PRINT_PRICE.toLocaleString("en-IN")} or less`],
               validate: wholeRupees,
             },
+            // Where the place is on one of the product's photos, for previews of customers' designs
+            spot: { type: printSpotSchema, default: undefined },
           },
           { _id: false },
         ),

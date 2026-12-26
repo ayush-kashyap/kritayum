@@ -45,6 +45,12 @@ const orderDesignSchema = new Schema(
             height: { type: Number, required: true },
             // What printing here added to each piece, in rupees
             price: { type: Number, required: true, min: 0 },
+            // Where the place was on the product's photo when it was bought (see PrintSpot in
+            // custom-print.ts), for the preview. Left out when it wasn't marked.
+            spot: {
+              type: new Schema({ image: String, x: Number, y: Number, w: Number, h: Number }, { _id: false }),
+              default: undefined,
+            },
           },
           { _id: false },
         ),

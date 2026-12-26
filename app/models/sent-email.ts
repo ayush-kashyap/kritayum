@@ -13,14 +13,16 @@ const recipientSchema = new Schema(
     customer: { type: Boolean, default: false },
     // pending: not sent yet; skipped: they've unsubscribed
     status: { type: String, enum: RECIPIENT_STATUSES, default: "pending" },
-    // Resend's id for the email, to look it up in Resend's dashboard
+    // The email's Message-ID, to find it in Brevo's logs
+    messageId: { type: String },
+    // Resend's id, on emails sent before the switch to Brevo
     resendId: { type: String },
     error: { type: String },
   },
   { _id: false },
 );
 
-// An email written in the admin panel and sent through Resend, with what happened for each person.
+// An email written in the admin panel and sent through Brevo, with what happened for each person.
 // The words are kept as written, so the email can be shown again as it was sent.
 const sentEmailSchema = new Schema(
   {
@@ -30,7 +32,7 @@ const sentEmailSchema = new Schema(
     greeting: { type: Boolean, default: true },
     buttonLabel: { type: String, default: "" },
     buttonUrl: { type: String, default: "" },
-    // Who it's sent from, as Resend gets it, like "Kritayum <hello@kritayum.in>". Emails sent before
+    // Who it's sent from, as the email service gets it, like "Kritayum <hello@kritayum.in>". Emails sent before
     // the sender could be chosen have none: they went from MAIL_FROM.
     from: { type: String },
     // Typed-in addresses, or every customer

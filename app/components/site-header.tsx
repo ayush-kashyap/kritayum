@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { User } from "lucide-react";
 import logo from "@/app/assets/logo.svg";
 import logoCream from "@/app/assets/logo_cream.svg";
-import { isAdminEmail } from "@/app/lib/admin-access";
+import { getStaffAccess } from "@/app/lib/admin";
+import { canUse, roleText } from "@/app/lib/staff-roles";
 import { getCartCount } from "@/app/lib/cart";
 import { getCategoryTree } from "@/app/lib/categories";
 import { isDatabaseUnavailable } from "@/app/lib/db";
@@ -21,26 +22,36 @@ import ThemeToggle from "./theme-toggle";
 // Header icons get a 40px tap area, so they're easy to hit on a phone
 const iconClass = "flex p-2";
 
-// Who is signed in, for the account menu. Visitors without a session cookie cost no database lookup.
-async function headerAccount(): Promise<HeaderAccount> {
+const NO_EDITING = { products: false, menu: false };
+
+// Who is signed in, for the account menu, and what their role lets them edit from the shop: products
+// and the menu, each on its own (for the Edit buttons). isAdmin: on the team, so the menu links to the panel, which also shows their role. A
+// super admin viewing the panel as another role gets that role's buttons. Visitors without a session
+// cookie cost no database lookup.
+async function headerAccount(): Promise<{ account: HeaderAccount; edit: { products: boolean; menu: boolean } }> {
   try {
     const user = await getCurrentUser();
-    return user ? { name: user.name, email: user.email, isAdmin: isAdminEmail(user.email) } : null;
+    if (!user) return { account: null, edit: NO_EDITING };
+    const { role, realRole } = await getStaffAccess();
+    return {
+      account: { name: user.name, email: user.email, isAdmin: role !== null, role: role && realRole ? roleText(role, realRole) : null },
+      edit: { products: canUse(role, "products"), menu: canUse(role, "menu") },
+    };
   } catch (error) {
     if (!isDatabaseUnavailable(error)) throw error;
     // The session can't be checked right now: a session cookie still means they're most likely signed in
-    return (await hasSessionCookie()) ? { name: null, email: null, isAdmin: false } : null;
+    return { account: (await hasSessionCookie()) ? { name: null, email: null, isAdmin: false } : null, edit: NO_EDITING };
   }
 }
 
-// Filled in per request, while the rest of the header stays prebuilt. An admin also gets the Edit
-// buttons around the shop.
+// Filled in per request, while the rest of the header stays prebuilt. Someone whose role includes
+// products or the menu also gets their Edit buttons around the shop.
 async function HeaderAccountMenu() {
-  const account = await headerAccount();
+  const { account, edit } = await headerAccount();
   return (
     <>
       <AccountMenu account={account} />
-      <AdminModeSwitch isAdmin={account?.isAdmin ?? false} />
+      <AdminModeSwitch products={edit.products} menu={edit.menu} />
     </>
   );
 }

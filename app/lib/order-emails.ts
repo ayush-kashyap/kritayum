@@ -31,7 +31,7 @@ import { UserModel } from "@/app/models/user";
 
 // The emails about orders are sent from the orders address, but replies, and the shop's own notices,
 // go to support: the orders inbox is only for bulk and large orders. The email service must let the
-// shop send from it: with Resend, kritayum.in is verified, which covers every address there.
+// shop send from it: in Brevo, kritayum.in is an authenticated domain, which covers every address there.
 const ORDERS_FROM = `Kritayum <${ORDERS_EMAIL}>`;
 
 // The site's address, for the links in emails: SITE_URL when it's set (like https://kritayum.in),
@@ -94,7 +94,7 @@ function emailOrder(order: OrderRecord): EmailOrder {
 }
 
 // Emails the customer their order, once it's placed, and notes when it went. Sent once: an order
-// already emailed is skipped, and the same order number never sends twice through Resend in a day.
+// already emailed is skipped, and sendEmail never sends the same order's twice.
 export async function emailOrderPlaced(orderId: Types.ObjectId | string, origin: string | null) {
   await requireDatabase();
   const order = await OrderModel.findById(orderId).lean<OrderRecord>();

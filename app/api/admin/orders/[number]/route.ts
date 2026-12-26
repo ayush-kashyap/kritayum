@@ -18,7 +18,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/orde
   const { from, to } = body;
   const read = body.shipment == null ? null : readShipmentInput(body.shipment);
   if (read && "fields" in read) return fieldErrorsResponse(read.fields);
-  return withAdmin(async () => {
+  return withAdmin("orders", async () => {
     const result = await setOrderStatus(number, { from, to, shipment: read?.shipment });
     if (result.result === "done") return Response.json({ status: to });
     return Response.json({ error: result.error, reason: result.reason }, { status: result.status });

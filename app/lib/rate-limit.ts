@@ -64,6 +64,8 @@ export const LIMITS = {
   locationSearchesPerAccountDaily: { action: "address-search-account", limit: 30, windowMs: DAY },
   locationSearchesPerDeviceDaily: { action: "address-search-device", limit: 30, windowMs: DAY },
   locationSearchesPerIpDaily: { action: "address-search-ip", limit: 300, windowMs: DAY },
+  // Giving, changing or taking away roles on the admin panel's Team page, per account
+  teamChangesPerAccount: { action: "team-change", limit: 30, windowMs: HOUR },
   // Upload links for customers' designs
   designUploadsPerAccount: { action: "design-upload", limit: 40, windowMs: HOUR },
   designUploadsPerAccountDaily: { action: "design-upload-day", limit: 150, windowMs: DAY },

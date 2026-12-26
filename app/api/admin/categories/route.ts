@@ -10,5 +10,5 @@ export async function POST(request: Request) {
   if (parentId !== null && typeof parentId !== "string") {
     return Response.json({ error: "Give the parent category's id" }, { status: 400 });
   }
-  return withAdmin(() => addCategory(parentId, readCategoryInput(body)));
+  return withAdmin("menu", () => addCategory(parentId, readCategoryInput(body)));
 }

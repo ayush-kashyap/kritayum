@@ -18,7 +18,7 @@ export async function PATCH(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
   // Signed-in admins only, before anything else is said about the request
-  return withAdmin(async () => saveSettings(body));
+  return withAdmin("settings", async () => saveSettings(body));
 }
 
 async function saveSettings(body: Record<string, unknown>) {

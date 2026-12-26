@@ -29,7 +29,7 @@ async function readProduct(id: string) {
 
 async function EditProduct({ params }: PageProps<"/v1/admin/products/[id]">) {
   const { id } = await params;
-  const admin = await loadAdmin(`/v1/admin/products/${id}`);
+  const admin = await loadAdmin("products", `/v1/admin/products/${id}`);
   const found = admin && (await readProduct(id));
   if (!found) return <AdminUnavailable />;
   const { product } = found;

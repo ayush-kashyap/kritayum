@@ -13,7 +13,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/coup
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  return withAdmin(async () => {
+  return withAdmin("coupons", async () => {
     const coupon = await findCouponDocument(id);
     if (!coupon) return couponNotFoundResponse();
     return saveCoupon(coupon, await readCouponInput(body, await getCategoryTree()), 200);
@@ -24,7 +24,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/coup
 // it can't be used. Admins only.
 export async function DELETE(_request: Request, ctx: RouteContext<"/api/admin/coupons/[id]">) {
   const { id } = await ctx.params;
-  return withAdmin(async () => {
+  return withAdmin("coupons", async () => {
     if (!OBJECT_ID.test(id)) return couponNotFoundResponse();
     await requireDatabase();
     const { deletedCount } = await CouponModel.deleteOne({ _id: id });

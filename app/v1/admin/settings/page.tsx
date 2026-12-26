@@ -4,6 +4,7 @@ import { Loading, PageHeading, SectionSkeleton } from "@/app/(shop)/account/acco
 import { loadAdmin } from "@/app/lib/admin";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { getShopSettings } from "@/app/lib/shop-settings";
+import { canUse } from "@/app/lib/staff-roles";
 import { AdminUnavailable } from "../admin-ui";
 import StoreDetailsForm from "./store-details-form";
 
@@ -12,7 +13,7 @@ export const metadata: Metadata = { title: "Settings" };
 export const instant = true;
 
 async function Settings() {
-  const admin = await loadAdmin("/v1/admin/settings");
+  const admin = await loadAdmin("settings", "/v1/admin/settings");
   if (!admin) return <AdminUnavailable />;
   const settings = await getShopSettings().catch((error: unknown) => {
     if (isDatabaseUnavailable(error)) return null;
@@ -20,7 +21,7 @@ async function Settings() {
   });
   if (!settings) return <AdminUnavailable />;
   const { cancellationCharge, ...details } = settings;
-  return <StoreDetailsForm details={details} cancellationCharge={cancellationCharge} />;
+  return <StoreDetailsForm details={details} cancellationCharge={cancellationCharge} canOpenOrders={canUse(admin.role, "orders")} />;
 }
 
 export default function SettingsPage() {

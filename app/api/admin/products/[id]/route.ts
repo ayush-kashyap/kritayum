@@ -13,7 +13,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/prod
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  return withAdmin(async () => {
+  return withAdmin("products", async () => {
     const product = await findProductDocument(id);
     if (!product) return productNotFoundResponse();
     return saveProduct(product, readProductInput(body, await getCategoryTree(), { creating: false }), 200);
@@ -23,7 +23,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/prod
 // Deletes a product for good. Carts that hold it show it as no longer available. Admins only.
 export async function DELETE(_request: Request, ctx: RouteContext<"/api/admin/products/[id]">) {
   const { id } = await ctx.params;
-  return withAdmin(async () => {
+  return withAdmin("products", async () => {
     if (!OBJECT_ID.test(id)) return productNotFoundResponse();
     await requireDatabase();
     const { deletedCount } = await ProductModel.deleteOne({ _id: id });

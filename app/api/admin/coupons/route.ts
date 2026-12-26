@@ -9,5 +9,5 @@ export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  return withAdmin(async () => saveCoupon(new CouponModel(), await readCouponInput(body, await getCategoryTree()), 201));
+  return withAdmin("coupons", async () => saveCoupon(new CouponModel(), await readCouponInput(body, await getCategoryTree()), 201));
 }

@@ -70,7 +70,8 @@ export type AdminProduct = ProductSpecs & {
   packOf: number | null;
   // A row for each of its sizes; null when it has none
   sizeChart: SizeChart | null;
-  // Whether its stock is counted, and the pieces left of each of its sizes (0 when none was given)
+  // Whether its stock is counted, and the pieces left of each of its sizes that has a count saved
+  // (a size never given one is left out, so the form asks for it)
   trackStock: boolean;
   stock: Record<string, number>;
   // Whether customers can print their own design on it, where, and for how much

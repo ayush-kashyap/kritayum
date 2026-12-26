@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
+import { Printer } from "lucide-react";
 import DesignSummary from "@/app/components/design-summary";
+import { secondaryButtonClass } from "@/app/components/forms/styles";
 import { formatPhone, Loading, PageHeading, Skeleton } from "@/app/(shop)/account/account-ui";
 import { OrderSteps } from "@/app/(shop)/account/orders/[number]/order-status";
 import { itemCount, OrderItemPhoto, OrderStatusBadge } from "@/app/(shop)/account/orders/order-ui";
@@ -212,7 +214,7 @@ async function readOrder(number: string) {
 
 async function OrderDetails({ params }: Pick<PageProps<"/v1/admin/orders/[number]">, "params">) {
   const { number } = await params;
-  const admin = await loadAdmin(`/v1/admin/orders/${number}`);
+  const admin = await loadAdmin("orders", `/v1/admin/orders/${number}`);
   if (admin && !isOrderNumber(number)) notFound();
   const found = admin && (await readOrder(number));
   if (!found) return <AdminUnavailable />;
@@ -228,6 +230,14 @@ async function OrderDetails({ params }: Pick<PageProps<"/v1/admin/orders/[number
             <OrderStatusBadge status={order.status} />
             <span>Ordered {formatDateTime(order.placedAt)}</span>
           </span>
+        }
+        action={
+          order.status !== "cancelled" && (
+            <Link href={`/v1/admin/orders/receipts?numbers=${order.number}`} className={secondaryButtonClass}>
+              <Printer className="size-4" aria-hidden="true" />
+              Print receipt
+            </Link>
+          )
         }
       />
       <div className="mt-8 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">

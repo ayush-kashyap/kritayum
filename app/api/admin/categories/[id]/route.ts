@@ -11,13 +11,13 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/cate
   if ("move" in body) {
     if (body.move !== "up" && body.move !== "down") return Response.json({ error: 'Move it "up" or "down"' }, { status: 400 });
     const direction = body.move;
-    return withAdmin(() => moveCategory(id, direction));
+    return withAdmin("menu", () => moveCategory(id, direction));
   }
-  return withAdmin(() => updateCategory(id, readCategoryInput(body)));
+  return withAdmin("menu", () => updateCategory(id, readCategoryInput(body)));
 }
 
 // Deletes a category with nothing under it. Admins only.
 export async function DELETE(_request: Request, ctx: RouteContext<"/api/admin/categories/[id]">) {
   const { id } = await ctx.params;
-  return withAdmin(() => deleteCategory(id));
+  return withAdmin("menu", () => deleteCategory(id));
 }

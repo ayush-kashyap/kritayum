@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 
-  return withAdmin(async () =>
+  return withAdmin("products", async () =>
     saveProduct(new ProductModel(), readProductInput(body, await getCategoryTree(), { creating: true }), 201),
   );
 }
@@ -19,5 +19,5 @@ export async function POST(request: Request) {
 // hidden ones too. The coupon form picks products with it. Admins only.
 export async function GET(request: Request) {
   const search = (new URL(request.url).searchParams.get("q") ?? "").slice(0, 100);
-  return withAdmin(async () => Response.json({ products: await searchProductChoices(search) }));
+  return withAdmin(["products", "coupons"], async () => Response.json({ products: await searchProductChoices(search) }));
 }

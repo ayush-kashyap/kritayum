@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { CircleAlert, CircleCheck, ImageUp, Info, LoaderCircle, LogIn, Palette, RefreshCw, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import PrintAreaIcon from "@/app/components/print-area-icon";
+import PrintMockups, { type MockupPrint } from "@/app/components/print-mockup";
 import { labelClass } from "@/app/components/forms/styles";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
 import { formatRupees } from "@/app/lib/cart-rules";
@@ -365,6 +366,8 @@ function DesignFields({ state, price, id }: { state: DesignState; price: number;
         </div>
       )}
 
+      <DesignPreview state={state} />
+
       {customisation.note && (
         <p className="mt-4 flex gap-2 rounded-xl bg-card px-3 py-2.5 text-sm text-foreground">
           <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
@@ -451,6 +454,30 @@ const checkerboard = {
 };
 
 // One place's image: a drop area until one is chosen, then its upload and how well it will print
+// The designs chosen so far on the product's photos, for the places the shop marked on one
+function DesignPreview({ state }: { state: DesignState }) {
+  const withImage = state.chosen.filter(({ area }) => {
+    const slot = state.slots[area];
+    return slot && slot.status !== "failed";
+  });
+  const prints: MockupPrint[] = withImage.flatMap(({ area, spot }) => {
+    const slot = state.slots[area];
+    return spot && slot && slot.status !== "failed" ? [{ area, src: slot.preview, spot }] : [];
+  });
+  if (prints.length === 0) return null;
+  const unmarked = withImage.filter(({ spot }) => !spot).map(({ area }) => PRINT_AREA_INFO[area].label.toLowerCase());
+  return (
+    <section className="mt-5" aria-label="How it will look">
+      <p className={labelClass}>How it&apos;ll look</p>
+      <PrintMockups prints={prints} className="mt-2" />
+      <p className="mt-2 text-xs text-muted-foreground">
+        A preview on our photo: the printed piece&apos;s colours and placement can differ slightly.
+        {unmarked.length > 0 && ` The ${unmarked.join(" and ")} isn't shown here.`}
+      </p>
+    </section>
+  );
+}
+
 function UploadSlot({ area, state, id }: { area: PrintArea; state: DesignState; id: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);

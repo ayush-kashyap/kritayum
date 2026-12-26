@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Add product" };
 export const instant = true;
 
 async function NewProductForm() {
-  const admin = await loadAdmin("/v1/admin/products/new");
+  const admin = await loadAdmin("products", "/v1/admin/products/new");
   if (!admin) return <AdminUnavailable />;
   return <ProductForm categories={await getCategoryTree()} canUpload={photoUploadsReady()} />;
 }

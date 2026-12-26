@@ -9,7 +9,9 @@ import {
   customisationProblem,
   customisationSettings,
   isPrintArea,
+  PRINT_AREA_INFO,
   PRINT_AREAS,
+  readPrintSpot,
   type CustomisationSettings,
 } from "./custom-print";
 import { MAX_PHOTOS, MAX_SIZES, photoProblem, productPhotoKey, type AdminProduct } from "./product-form";
@@ -47,7 +49,12 @@ export function toAdminProduct(row: ProductRow): AdminProduct {
     returnDays: row.returnDays ?? null,
     returnNote: row.returnNote ?? "",
     trackStock: row.trackStock ?? false,
-    stock: Object.fromEntries(row.sizes.map((size) => [size, row.stock?.find((entry) => entry.size === size)?.quantity ?? 0])),
+    stock: Object.fromEntries(
+      row.sizes.flatMap((size) => {
+        const saved = row.stock?.find((entry) => entry.size === size);
+        return saved ? [[size, saved.quantity]] : [];
+      }),
+    ),
     customisation: customisationSettings(row.customisation),
     visible: row.visible,
     createdAt: row.createdAt.toISOString(),
@@ -134,8 +141,8 @@ function readSizeChart(value: unknown): SizeChart | null {
   };
 }
 
-// How the product can be customised, as the form sends it: { enabled, areas: [{ area, price }],
-// required, noReturns, note }. null when it was never set up, so there's nothing to keep; a message
+// How the product can be customised, as the form sends it: { enabled, areas: [{ area, price, spot }],
+// required, noReturns, note }, spot being null or { image, x, y, w, h } (see PrintSpot). null when it was never set up, so there's nothing to keep; a message
 // when it's not right.
 function readCustomisationInput(value: unknown): ProductValues["customisation"] | string {
   const retry = "Fill in the custom print settings again";
@@ -147,7 +154,9 @@ function readCustomisationInput(value: unknown): ProductValues["customisation"] 
   for (const option of areas) {
     if (!isRecord(option) || !isPrintArea(option.area) || read.some(({ area }) => area === option.area)) return retry;
     if (typeof option.price !== "number" || !Number.isFinite(option.price)) return "Enter each printing price in whole rupees";
-    read.push({ area: option.area, price: option.price });
+    const spot = option.spot == null ? null : readPrintSpot(option.spot);
+    if (option.spot != null && (!spot || !productPhotoKey(spot.image))) return `Mark where the ${PRINT_AREA_INFO[option.area].label.toLowerCase()} is on a photo again`;
+    read.push({ area: option.area, price: option.price, spot: spot && { ...spot, image: productPhotoKey(spot.image)! } });
   }
   read.sort((a, b) => PRINT_AREAS.indexOf(a.area) - PRINT_AREAS.indexOf(b.area));
   const settings = { enabled, areas: read, required, noReturns, note: note.replace(/\s+/g, " ").trim() };
@@ -244,9 +253,12 @@ export function readProductInput(body: Record<string, unknown>, categories: Menu
     if (body.sizeChart !== null && !chart) fields.sizeChart = "Fill in the size chart again";
     else values.sizeChart = chart;
   }
+  // Stock is counted unless the product is set not to need it: a new one sent without saying is counted
   if ("trackStock" in body) {
     if (typeof body.trackStock === "boolean") values.trackStock = body.trackStock;
     else fields.trackStock = "Choose whether its stock is counted";
+  } else if (creating) {
+    values.trackStock = true;
   }
   if ("stock" in body) {
     const read = readStockChanges(body.stock);
@@ -302,6 +314,22 @@ export async function saveProduct(
   status: 200 | 201,
 ) {
   for (const [key, value] of Object.entries(values)) product.set(key, value ?? undefined);
+  // A product whose stock is counted needs a count for every size it comes in, printed pieces
+  // included: sent now, or saved before. 0 is a count; nothing isn't.
+  if (product.trackStock) {
+    const counted = new Set(((product.toObject().stock ?? []) as { size: string }[]).map((row) => row.size));
+    const missing = product.sizes.filter((size) => stock?.[size] === undefined && !counted.has(size));
+    if (missing.length > 0 && !fields.stock) {
+      fields.stock = `Enter the pieces in stock for ${missing.length === 1 ? "size" : "sizes"} ${missing.join(", ")}, or tick No stock count needed`;
+    }
+  }
+  // A place marked on a photo the product no longer has isn't marked any more
+  if (product.customisation?.areas?.length && (values.images !== undefined || values.customisation !== undefined)) {
+    const photos = new Set(product.images.map((saved) => productPhotoKey(saved) ?? saved));
+    product.customisation.areas.forEach((option, index) => {
+      if (option.spot && !photos.has(option.spot.image)) product.set(`customisation.areas.${index}.spot`, undefined);
+    });
+  }
   // A count for each size the product comes in, and only those: each changed by what the form changed.
   // When the sizes stay the same, the changes are made after saving, each in one atomic update, so an
   // order taking a piece at the same moment isn't undone.
@@ -316,12 +344,16 @@ export async function saveProduct(
         else if (change.to !== change.from) stockMoves.push({ size, add: change.to - change.from });
       }
     } else {
+      // A size that was never counted gets a row only once it's given a count, so a product whose stock
+      // isn't counted doesn't get made-up zeros, and counting it later still asks for every size
       product.set(
         "stock",
-        product.sizes.map((size) => {
-          const now = rows.find((row) => row.size === size)?.quantity ?? 0;
+        product.sizes.flatMap((size) => {
+          const saved = rows.find((row) => row.size === size);
           const change = stock?.[size];
-          return { size, quantity: !change ? now : change.from === null ? change.to : now + change.to - change.from };
+          if (!saved && !change) return [];
+          const now = saved?.quantity ?? 0;
+          return [{ size, quantity: !change ? now : change.from === null ? change.to : now + change.to - change.from }];
         }),
       );
     }
