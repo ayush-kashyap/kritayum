@@ -23,7 +23,7 @@ const PAGE = "#f8f2e8";
 const CARD = "#f0e6d9";
 const LINE = "#d9c3aa";
 const INK = "#282321";
-const MUTED = "#8a7869";
+export const MUTED = "#8a7869";
 const BROWN = "#5b4035";
 const SERIF = "Georgia,'Iowan Old Style',serif";
 const SANS = "Arial,sans-serif";
@@ -31,10 +31,10 @@ const LOGO = "https://res.cloudinary.com/dsubn3ekx/image/upload/w_400/v179731066
 
 const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 // Names, addresses and notes are typed by customers, so they're escaped before going into the HTML
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
+export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => HTML_ESCAPES[character]);
 
 // "Asha Rao" → "Asha"; unknown → "there", as the sign-in email greets new customers
-const firstName = (name: string | null) => name?.trim().split(/\s+/)[0] || "there";
+export const firstName = (name: string | null) => name?.trim().split(/\s+/)[0] || "there";
 
 export type EmailOrderItem = {
   name: string;
@@ -85,12 +85,12 @@ export type EmailRequest = {
   newSize: string | null;
 };
 
-type Rendered = { subject: string; html: string; text: string };
+export type Rendered = { subject: string; html: string; text: string };
 
-const TEXT = `font-family:${SERIF};font-size:15px;line-height:24px;color:${INK};`;
-const SMALL = `font-family:${SANS};font-size:13px;line-height:20px;color:${MUTED};`;
+export const TEXT = `font-family:${SERIF};font-size:15px;line-height:24px;color:${INK};`;
+export const SMALL = `font-family:${SANS};font-size:13px;line-height:20px;color:${MUTED};`;
 
-function paragraph(html: string) {
+export function paragraph(html: string) {
   return `<p style="margin:0 0 16px;${TEXT}">${html}</p>`;
 }
 
@@ -98,7 +98,7 @@ function subheading(text: string) {
   return `<h2 style="margin:28px 0 12px;font-family:${SANS};font-size:11px;letter-spacing:2px;font-weight:600;color:${BROWN};">${escapeHtml(text.toUpperCase())}</h2>`;
 }
 
-function button(label: string, url: string) {
+export function button(label: string, url: string) {
   return `<table cellpadding="0" cellspacing="0" border="0" role="presentation" style="margin:8px auto 8px;">
   <tr>
     <td style="border-radius:8px;background-color:${BROWN};">
@@ -169,7 +169,7 @@ function addressLines(address: EmailOrderAddress) {
 }
 
 // The page around the email's words: the logo, the heading and the footer
-function layout({ title, preview, heading, body, footer }: { title: string; preview: string; heading: string; body: string; footer: string }) {
+export function layout({ title, preview, heading, body, footer }: { title: string; preview: string; heading: string; body: string; footer: string }) {
   const year = new Date().getFullYear();
   return `<!DOCTYPE html>
 <html lang="en">

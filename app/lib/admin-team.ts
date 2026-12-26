@@ -4,18 +4,22 @@ import type { Staff } from "@/app/lib/admin";
 import { fieldErrorsResponse } from "@/app/lib/admin";
 import { isSuperAdminEmail, superAdminEmails } from "@/app/lib/admin-access";
 import { OBJECT_ID } from "@/app/lib/cart-lines";
-import { isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
+import { requireDatabase } from "@/app/lib/db";
 import { normalizeEmail } from "@/app/lib/login-code";
 import { accountLimit, LIMITS } from "@/app/lib/rate-limit";
 import { canManage, isGrantableRole, MAX_STAFF, ROLES, rolesGivenBy, type GrantableRole, type StaffRole } from "@/app/lib/staff-roles";
+import { createInvite, dropInvitesFor, readInvites } from "@/app/lib/team-invites";
 import { StaffChangeModel } from "@/app/models/staff-change";
+import { StaffInviteModel } from "@/app/models/staff-invite";
 import { StaffMemberModel } from "@/app/models/staff-member";
 import { UserModel } from "@/app/models/user";
 
 // The team on the admin panel's Team page, and the changes to it. Every rule is checked here, on the
 // server, whatever the page shows: someone gives only the roles ranked below their own, and changes or
 // removes only people whose role is below their own (see lib/staff-roles.ts). Each change and its
-// record in the history are saved together, or not at all.
+// record in the history are saved together, or not at all. Giving a role, or a higher or different
+// one, only sends an invitation, accepted with a code (lib/team-invites.ts); a lower role or removal
+// applies at once, as taking access away shouldn't wait.
 
 // Someone on the team. name is their account's, once they have one; ready once they've set a password,
 // which the panel needs.
@@ -28,12 +32,14 @@ const HISTORY_LENGTH = 50;
 
 const roleOrNull = (value: unknown) => (isGrantableRole(value) ? value : null);
 
-// The super admins, the members highest role first, and the latest changes
-export async function readTeam() {
+// The super admins, the members highest role first, the invitations waiting (as the viewer may
+// handle them) and the latest changes
+export async function readTeam(viewer: Staff) {
   await requireDatabase();
-  const [members, changes] = await Promise.all([
+  const [members, changes, invites] = await Promise.all([
     StaffMemberModel.find().lean(),
     StaffChangeModel.find().sort({ at: -1 }).limit(HISTORY_LENGTH).lean(),
+    readInvites(viewer),
   ]);
   const supers = superAdminEmails();
   const users = await UserModel.find(
@@ -65,6 +71,7 @@ export async function readTeam() {
           : [],
       )
       .sort((a, b) => ROLES[b.role].rank - ROLES[a.role].rank || a.email.localeCompare(b.email)),
+    invites,
     changes: changes.map((change): TeamChange => ({
       id: String(change._id),
       at: change.at.toISOString(),
@@ -117,16 +124,12 @@ export async function addStaffMember(actor: Staff, body: Record<string, unknown>
   const limited = await takeChange(actor);
   if (limited) return limited;
   await requireDatabase();
-  if ((await StaffMemberModel.countDocuments()) >= MAX_STAFF) {
+  const [members, invites] = await Promise.all([StaffMemberModel.countDocuments(), StaffInviteModel.countDocuments({ from: null })]);
+  // Invitations to join hold a place until they're accepted or called off
+  if (members + invites >= MAX_STAFF) {
     return errorResponse(409, `The team has the most people it can (${MAX_STAFF}). Remove someone who no longer needs access first.`, "team-full");
   }
-  try {
-    await saveWithRecord(actor, async (session) => {
-      await StaffMemberModel.create([{ email, role, addedBy: actor.email, changedBy: actor.email }], { session });
-      return { email, from: null, to: role };
-    });
-  } catch (error) {
-    if (!isDuplicateKeyError(error)) throw error;
+  if (await StaffMemberModel.exists({ email })) {
     return Response.json(
       {
         error: "Check the highlighted details",
@@ -136,7 +139,10 @@ export async function addStaffMember(actor: Staff, body: Record<string, unknown>
       { status: 409 },
     );
   }
-  return Response.json({ added: true }, { status: 201 });
+  // They join once they accept with the code
+  const issued = await createInvite(actor, { email, role, from: null });
+  if (issued instanceof Response) return issued;
+  return Response.json({ invited: true, invite: issued }, { status: 201 });
 }
 
 // Reads the role the page showed for the person, which the change only goes ahead from
@@ -153,7 +159,9 @@ async function missedResponse(id: string) {
 }
 
 // Changes someone's role: { from, to }. Only goes ahead if they still have from, so two people
-// changing the same person at once can't undo each other without knowing.
+// changing the same person at once can't undo each other without knowing. A lower role applies at
+// once ({ changed: true }); a higher or different one is an invitation they accept with a code
+// ({ invited: true, invite }), and until then they keep the role they have.
 export async function changeStaffRole(actor: Staff, id: string, body: Record<string, unknown>) {
   const from = readFrom(actor, id, body);
   if (from instanceof Response) return from;
@@ -164,6 +172,14 @@ export async function changeStaffRole(actor: Staff, id: string, body: Record<str
   const limited = await takeChange(actor);
   if (limited) return limited;
   await requireDatabase();
+  if (ROLES[to].rank >= ROLES[from].rank) {
+    // Never their own entry, whatever the roles say
+    const member = await StaffMemberModel.findOne({ _id: id, role: from, email: { $ne: actor.email } }, { email: 1 }).lean();
+    if (!member) return missedResponse(id);
+    const issued = await createInvite(actor, { email: member.email, role: to, from });
+    if (issued instanceof Response) return issued;
+    return Response.json({ invited: true, invite: issued });
+  }
   const done = await saveWithRecord(actor, async (session) => {
     // Never their own entry, whatever the roles say
     const updated = await StaffMemberModel.findOneAndUpdate(
@@ -173,7 +189,10 @@ export async function changeStaffRole(actor: Staff, id: string, body: Record<str
     ).lean();
     return updated && { email: updated.email, from, to };
   });
-  return done ? Response.json({ changed: true }) : missedResponse(id);
+  if (!done) return missedResponse(id);
+  // An invitation waiting was based on the role they had
+  await dropInvitesFor(done.email);
+  return Response.json({ changed: true });
 }
 
 // Takes someone off the team: { from }, the role the page showed. They lose the panel at once.
@@ -191,5 +210,7 @@ export async function removeStaffMember(actor: Staff, id: string, body: Record<s
     ).lean();
     return removed && { email: removed.email, from, to: null };
   });
-  return done ? Response.json({ removed: true }) : missedResponse(id);
+  if (!done) return missedResponse(id);
+  await dropInvitesFor(done.email);
+  return Response.json({ removed: true });
 }

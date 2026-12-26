@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { History, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { History, MailPlus, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { Loading, PageHeading, Section, SectionSkeleton, Skeleton } from "@/app/(shop)/account/account-ui";
-import { loadAdmin } from "@/app/lib/admin";
+import { loadAdmin, type Staff } from "@/app/lib/admin";
 import { readTeam, type TeamChange, type TeamPerson } from "@/app/lib/admin-team";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { AREA_LABELS, canManage, roleText, ROLES, rolesGivenBy, STAFF_ROLES, type StaffRole } from "@/app/lib/staff-roles";
+import { CODE_MINUTES, type TeamInvite } from "@/app/lib/team-invites";
 import { AdminUnavailable, formatDate, formatDateTime } from "../admin-ui";
+import { InviteItem } from "./invite-list";
 import { AddMember, MemberActions } from "./team-forms";
 
 export const metadata: Metadata = { title: "Team" };
@@ -48,9 +50,21 @@ function changeText({ by, byRole, email, from, to }: TeamChange) {
   return `${who} took ${email} off the team${from ? ` (was ${ROLES[from].label})` : ""}`;
 }
 
-async function readTeamOrNull() {
+// What an invitation is for, and who sent it when, as its row says them
+function inviteTexts(invite: TeamInvite) {
+  const role = ROLES[invite.role].label;
+  return {
+    roleText: invite.from ? `From ${ROLES[invite.from].label} to ${role}` : `To join as ${role}`,
+    sentText: `Sent by ${invite.invitedByName ? `${invite.invitedByName} (${invite.invitedBy})` : invite.invitedBy} on ${formatDateTime(invite.sentAt)}${
+      invite.hasAccount ? "" : " · no account yet"
+    }`,
+    linkText: invite.linkWorks ? `Link works until ${formatDate(invite.linkExpiresAt)}` : "Its link has stopped working",
+  };
+}
+
+async function readTeamOrNull(viewer: Staff) {
   try {
-    return await readTeam();
+    return await readTeam(viewer);
   } catch (error) {
     if (isDatabaseUnavailable(error)) return null;
     throw error;
@@ -59,10 +73,11 @@ async function readTeamOrNull() {
 
 async function Team() {
   const admin = await loadAdmin("team", "/v1/admin/team");
-  const team = admin && (await readTeamOrNull());
+  const team = admin && (await readTeamOrNull(admin));
   if (!admin || !team) return <AdminUnavailable />;
-  const { superAdmins, members, changes } = team;
+  const { superAdmins, members, invites, changes } = team;
   const givable = rolesGivenBy(admin.role);
+  const invitedTo = new Map(invites.map((invite) => [invite.email, invite.role]));
 
   return (
     <div className="flex flex-col gap-6">
@@ -74,6 +89,25 @@ async function Team() {
           description={`As ${ROLES[admin.role].label}, you can give ${givable.map((role) => ROLES[role].label).join(", ")}.`}
         >
           <AddMember roles={givable} />
+        </Section>
+      )}
+
+      {(invites.length > 0 || givable.length > 0) && (
+        <Section
+          icon={MailPlus}
+          title="Invitations"
+          headingId="team-invites"
+          description={`People join, or get a new role, once they open the emailed link and enter the code. Only whoever sent an invitation sees its codes; each works once, for ${CODE_MINUTES} minutes.`}
+        >
+          {invites.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No invitations waiting.</p>
+          ) : (
+            <ul className="divide-y rounded-xl border">
+              {invites.map((invite) => (
+                <InviteItem key={invite.id} invite={invite} codeMinutes={CODE_MINUTES} {...inviteTexts(invite)} />
+              ))}
+            </ul>
+          )}
         </Section>
       )}
 
@@ -122,6 +156,11 @@ async function Team() {
                   <PersonCell person={member} you={member.email === admin.email} />
                   <td className="px-4 py-3">
                     <RoleBadge role={member.role} />
+                    {invitedTo.has(member.email) && (
+                      <span className="mt-1 block text-xs whitespace-nowrap text-muted-foreground">
+                        Invited to {ROLES[invitedTo.get(member.email) as StaffRole].label}
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <span className="block whitespace-nowrap">{formatDate(member.addedAt)}</span>

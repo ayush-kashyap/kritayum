@@ -66,6 +66,10 @@ export const LIMITS = {
   locationSearchesPerIpDaily: { action: "address-search-ip", limit: 300, windowMs: DAY },
   // Giving, changing or taking away roles on the admin panel's Team page, per account
   teamChangesPerAccount: { action: "team-change", limit: 30, windowMs: HOUR },
+  // Entering the code that accepts an invitation to the team, per account and per device, on top of the
+  // 5 wrong tries each code allows
+  teamInviteTriesPerAccount: { action: "team-invite-try", limit: 20, windowMs: HOUR },
+  teamInviteTriesPerDevice: { action: "team-invite-try-device", limit: 20, windowMs: HOUR },
   // Upload links for customers' designs
   designUploadsPerAccount: { action: "design-upload", limit: 40, windowMs: HOUR },
   designUploadsPerAccountDaily: { action: "design-upload-day", limit: 150, windowMs: DAY },
