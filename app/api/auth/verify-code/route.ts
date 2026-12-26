@@ -1,10 +1,12 @@
 import { Error as MongooseError, type Types } from "mongoose";
 import { moveGuestCartToAccount } from "@/app/lib/cart";
 import { isDatabaseUnavailable, isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
+import { renderNewCustomerAlertEmail } from "@/app/lib/emails/order-email";
 import { codeProblemResponse, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { checkLoginCode, normalizeEmail, consumeLoginCode } from "@/app/lib/login-code";
 import { hashPassword } from "@/app/lib/password";
 import { passwordProblem } from "@/app/lib/password-rules";
+import { alertOwnersLater } from "@/app/lib/owner-alerts";
 import { limitKeys } from "@/app/lib/rate-limit";
 import { createSession, endOtherSessions } from "@/app/lib/session";
 import { UserModel, toPublicUser } from "@/app/models/user";
@@ -99,6 +101,8 @@ export async function POST(request: Request) {
       newUser.set(passwordFields);
       try {
         user = await newUser.save();
+        const joined = { name: user.name, email: user.email, joinedAt: user.createdAt ?? new Date() };
+        alertOwnersLater(`customer-${String(user._id)}`, () => ({ ...renderNewCustomerAlertEmail(joined), replyTo: joined.email }));
       } catch (error) {
         // Someone finished signing up with this email a moment ago. The code proves this is its
         // owner, so the password goes on that account.

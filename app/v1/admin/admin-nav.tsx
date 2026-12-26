@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ListTree, Mail, Package, Settings, ShoppingBag, TicketPercent, Users } from "lucide-react";
+import { LayoutDashboard, Lightbulb, ListTree, Mail, Package, Settings, ShoppingBag, TicketPercent, Users } from "lucide-react";
 import { canUse, type AdminArea, type StaffRole } from "@/app/lib/staff-roles";
 
 // area: the permission the tab needs; null for the overview, which every role has
@@ -13,6 +13,7 @@ const LINKS: { href: string; title: string; icon: typeof LayoutDashboard; area: 
   { href: "/v1/admin/coupons", title: "Coupons", icon: TicketPercent, area: "coupons" },
   { href: "/v1/admin/menu", title: "Menu", icon: ListTree, area: "menu" },
   { href: "/v1/admin/emails", title: "Emails", icon: Mail, area: "emails" },
+  { href: "/v1/admin/insights", title: "Insights", icon: Lightbulb, area: "insights" },
   { href: "/v1/admin/team", title: "Team", icon: Users, area: "team" },
   { href: "/v1/admin/settings", title: "Settings", icon: Settings, area: "settings" },
 ];

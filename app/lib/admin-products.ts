@@ -20,6 +20,7 @@ import { RETURN_POLICIES, type ReturnPolicy } from "./product-view";
 import { MAX_STOCK } from "./stock";
 import { isSizeSystem, MEASURED_ON, SIZE_UNITS, sizeChartFor, tidyMeasurement, tidySizeLabel, type SizeChart } from "./size-chart";
 import { showProductChangesNow } from "./products";
+import { emailBackInStockLater } from "./restock";
 
 // Products as the admin panel lists, adds, edits and deletes them
 
@@ -381,8 +382,11 @@ export async function saveProduct(
     if (isDuplicateKeyError(error)) return fieldErrorsResponse({ slug: SLUG_TAKEN });
     throw error;
   }
+  // Whoever was waiting for a size that's back now hears so
+  const restockAfterSave = () => emailBackInStockLater([String(product._id)]);
   if (stockMoves.length === 0) {
     showProductChangesNow();
+    await restockAfterSave();
     return Response.json({ product: toAdminProduct(product.toObject()) }, { status });
   }
   for (const { size, set, add } of stockMoves) {
@@ -394,6 +398,7 @@ export async function saveProduct(
   // Kept within the rule for each size's count
   await ProductModel.updateOne({ _id: product._id }, { $min: { "stock.$[].quantity": MAX_STOCK } });
   showProductChangesNow();
+  await restockAfterSave();
   const saved = await ProductModel.findById(product._id).lean();
   return Response.json({ product: toAdminProduct(saved ?? product.toObject()) }, { status });
 }

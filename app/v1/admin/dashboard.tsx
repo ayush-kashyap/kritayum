@@ -67,7 +67,7 @@ function SeeAll({ href, children }: { href: string; children: ReactNode }) {
 }
 
 // A headline number: what it is, the number, and a line under it
-function Tile({ label, value, note, href }: { label: string; value: ReactNode; note?: ReactNode; href?: string }) {
+export function Tile({ label, value, note, href }: { label: string; value: ReactNode; note?: ReactNode; href?: string }) {
   const body = (
     <>
       <span className="block text-sm text-muted-foreground">{label}</span>
@@ -89,7 +89,7 @@ function Tile({ label, value, note, href }: { label: string; value: ReactNode; n
   );
 }
 
-function Card({
+export function Card({
   id,
   title,
   action,
@@ -115,11 +115,11 @@ function Card({
   );
 }
 
-function Empty({ children }: { children: ReactNode }) {
+export function Empty({ children }: { children: ReactNode }) {
   return <p className="px-5 py-6 text-sm text-muted-foreground">{children}</p>;
 }
 
-function Unavailable({ what }: { what: string }) {
+export function Unavailable({ what }: { what: string }) {
   return (
     <p role="status" className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">
       {what} can&apos;t load right now, as we can&apos;t reach the database. Try again in a few minutes.

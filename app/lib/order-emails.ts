@@ -1,5 +1,4 @@
 import "server-only";
-import { headers } from "next/headers";
 import { after } from "next/server";
 import type { Types } from "mongoose";
 import { printPlaces, type PrintArea } from "@/app/lib/custom-print";
@@ -7,6 +6,7 @@ import { requireDatabase } from "@/app/lib/db";
 import {
   renderCancellationNoticeEmail,
   renderDeliveredEmail,
+  renderOrderAlertEmail,
   renderOrderPlacedEmail,
   renderOutForDeliveryEmail,
   renderRequestEmail,
@@ -19,12 +19,14 @@ import {
   type EmailRequest,
 } from "@/app/lib/emails/order-email";
 import { sendEmail } from "@/app/lib/mail";
+import { alertOwners } from "@/app/lib/owner-alerts";
 import { CANCEL_REASONS, formatOrderDate, isCancelReason, ORDER_STATUS_NAMES, type PlacedStatus } from "@/app/lib/order-rules";
 import { currentProductsFor, itemReturns, returnDeadline } from "@/app/lib/orders";
 import { imageUrl, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
 import { getPolicyFacts } from "@/app/lib/shop-settings";
 import { ORDERS_EMAIL, SUPPORT_EMAIL } from "@/app/lib/site";
+import { siteOrigin } from "@/app/lib/site-origin";
 import { dayCount, dayRange } from "@/app/lib/store-details";
 import { OrderModel, type Order } from "@/app/models/order";
 import { UserModel } from "@/app/models/user";
@@ -33,23 +35,6 @@ import { UserModel } from "@/app/models/user";
 // go to support: the orders inbox is only for bulk and large orders. The email service must let the
 // shop send from it: in Brevo, kritayum.in is an authenticated domain, which covers every address there.
 const ORDERS_FROM = `Kritayum <${ORDERS_EMAIL}>`;
-
-// The site's address, for the links in emails: SITE_URL when it's set (like https://kritayum.in),
-// otherwise the address this request came to. null when neither is known: the email then has no link.
-async function siteOrigin() {
-  const configured = process.env.SITE_URL?.trim().replace(/\/+$/, "");
-  if (configured) return configured;
-  try {
-    const list = await headers();
-    const host = list.get("host");
-    if (!host) return null;
-    const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
-    const protocol = list.get("x-forwarded-proto")?.split(",")[0].trim() || (local ? "http" : "https");
-    return `${protocol}://${host}`;
-  } catch {
-    return null;
-  }
-}
 
 const orderUrl = (origin: string | null, number: string) => (origin ? `${origin}/account/orders/${number}` : null);
 
@@ -112,22 +97,34 @@ export async function emailOrderPlaced(orderId: Types.ObjectId | string, origin:
   await OrderModel.updateOne({ _id: order._id }, { $set: { confirmationEmailedAt: new Date() } });
 }
 
-// Emails the customer their order once this response is sent, so placing it doesn't wait for the
-// email, and an email that fails doesn't undo the order: it's logged, and the order has no
-// confirmationEmailedAt.
+// Alerts the owners to a new order, once (owner-alerts.ts), with a link to it in the admin panel
+async function alertOrderPlaced(orderId: Types.ObjectId | string, origin: string | null) {
+  await requireDatabase();
+  const order = await OrderModel.findById(orderId).lean<OrderRecord>();
+  if (!order || order.status === "awaiting-payment") return;
+  const customer = await UserModel.findById(order.user, { name: 1, email: 1 }).lean();
+  const email = renderOrderAlertEmail({
+    order: emailOrder(order),
+    customer: customer?.email ? { name: customer.name ?? null, email: customer.email } : null,
+    adminUrl: origin ? `${origin}/v1/admin/orders/${order.number}` : null,
+  });
+  await alertOwners({ ...email, replyTo: customer?.email }, `order-${order.number}`);
+}
+
+// Emails the customer their order, and alerts the owners to it, once this response is sent, so placing
+// it doesn't wait for either, and an email that fails doesn't undo the order: it's logged, and the
+// order has no confirmationEmailedAt.
 export async function emailOrderPlacedLater(order: { _id: Types.ObjectId; number: string }) {
   const origin = await siteOrigin();
   after(async () => {
-    try {
-      await emailOrderPlaced(order._id, origin);
-    } catch (error) {
-      console.error(`Couldn't email the confirmation for order ${order.number}:`, error);
-    }
+    const [toCustomer, toOwners] = await Promise.allSettled([emailOrderPlaced(order._id, origin), alertOrderPlaced(order._id, origin)]);
+    if (toCustomer.status === "rejected") console.error(`Couldn't email the confirmation for order ${order.number}:`, toCustomer.reason);
+    if (toOwners.status === "rejected") console.error(`Couldn't alert the owners to order ${order.number}:`, toOwners.reason);
   });
 }
 
 // Emails a return or replacement request, once this response is sent: to the customer, to say it
-// arrived, and to support, so someone takes it from there. Failures are logged.
+// arrived, and to support and the owners, so someone takes it from there. Failures are logged.
 export async function emailRequestLater({ order, item, request, returns, customer }: {
   order: OrderRecord;
   item: Order["items"][number];
@@ -138,6 +135,7 @@ export async function emailRequestLater({ order, item, request, returns, custome
   const origin = await siteOrigin();
   const key = `request-${order.number}-${String(item.product)}-${item.size}`;
   const shown = { item: emailItem(item), request, returns };
+  const notice = renderRequestNoticeEmail({ order: emailOrder(order), ...shown, customer });
   after(async () => {
     const sent = await Promise.allSettled([
       sendEmail(
@@ -155,18 +153,17 @@ export async function emailRequestLater({ order, item, request, returns, custome
         },
         `${key}-customer`,
       ),
-      sendEmail(
-        { from: ORDERS_FROM, to: SUPPORT_EMAIL, replyTo: customer.email, ...renderRequestNoticeEmail({ order: emailOrder(order), ...shown, customer }) },
-        `${key}-shop`,
-      ),
+      sendEmail({ from: ORDERS_FROM, to: SUPPORT_EMAIL, replyTo: customer.email, ...notice }, `${key}-shop`),
+      alertOwners({ ...notice, replyTo: customer.email }, key),
     ]);
-    const [toCustomer, toShop] = sent;
+    const [toCustomer, toShop, toOwners] = sent;
     if (toCustomer.status === "rejected") console.error(`Couldn't email the customer about the request on order ${order.number}:`, toCustomer.reason);
     if (toShop.status === "rejected") console.error(`Couldn't email ${SUPPORT_EMAIL} about the request on order ${order.number}:`, toShop.reason);
+    if (toOwners.status === "rejected") console.error(`Couldn't alert the owners to the request on order ${order.number}:`, toOwners.reason);
   });
 }
 
-// Tells support, once this response is sent, that a customer cancelled. Failures are logged.
+// Tells support and the owners, once this response is sent, that a customer cancelled. Failures are logged.
 export async function emailCancellationLater({ order, cancellation, refund, customer }: {
   order: OrderRecord;
   cancellation: { reason?: string; charge: number; statusBefore: PlacedStatus };
@@ -183,11 +180,12 @@ export async function emailCancellationLater({ order, cancellation, refund, cust
     customer,
   });
   after(async () => {
-    try {
-      await sendEmail({ from: ORDERS_FROM, to: SUPPORT_EMAIL, replyTo: customer.email, ...email }, `cancelled-${order.number}`);
-    } catch (error) {
-      console.error(`Couldn't email ${SUPPORT_EMAIL} that order ${order.number} was cancelled:`, error);
-    }
+    const [toShop, toOwners] = await Promise.allSettled([
+      sendEmail({ from: ORDERS_FROM, to: SUPPORT_EMAIL, replyTo: customer.email, ...email }, `cancelled-${order.number}`),
+      alertOwners({ ...email, replyTo: customer.email }, `cancelled-${order.number}`),
+    ]);
+    if (toShop.status === "rejected") console.error(`Couldn't email ${SUPPORT_EMAIL} that order ${order.number} was cancelled:`, toShop.reason);
+    if (toOwners.status === "rejected") console.error(`Couldn't alert the owners that order ${order.number} was cancelled:`, toOwners.reason);
   });
 }
 

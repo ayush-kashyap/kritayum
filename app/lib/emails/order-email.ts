@@ -1,6 +1,7 @@
 // The emails about orders: to the customer when their order is placed, ships, is out for delivery,
 // is delivered or is cancelled by the shop, and when they ask for a return or replacement; to the
-// shop's support inbox about that request and about cancellations. Dressed like the sign-in
+// shop's support inbox about that request and about cancellations; and the owners' alerts about new
+// orders and new customers (sent through owner-alerts.ts). Dressed like the sign-in
 // code email (login-code-email.ts): the cream page, the card with the logo, the Georgia heading.
 // Plain functions with nothing server-only, so they're easy to check.
 
@@ -15,6 +16,7 @@ import {
   type RequestReason,
 } from "../order-rules";
 import { returnSummary, type ProductReturns } from "../product-view";
+import { LOW_STOCK } from "../stock";
 
 // The template's colours (login-code-email.ts)
 const PAGE = "#f8f2e8";
@@ -448,6 +450,128 @@ export function renderCancellationNoticeEmail({ order, statusBefore, reason, cha
   return {
     subject,
     html: layout({ title: subject, preview: intro, heading: "Order cancelled", body, footer: "Sent by the Kritayum shop when a customer cancels an order." }),
+    text: `${text}\n`,
+  };
+}
+
+// To a customer who asked to hear when a sold-out size was back. productUrl is its page, or null when
+// the site's address isn't known (then there's no button). left: how many there are now; null when
+// the shop doesn't count them.
+export function renderBackInStockEmail({ product, size, left, name, productUrl, supportEmail }: {
+  product: { name: string; colour: string | null; image: string | null; price: number };
+  size: string;
+  left: number | null;
+  name: string | null;
+  productUrl: string | null;
+  supportEmail: string;
+}): Rendered {
+  const subject = `Back in stock: ${product.name}, size ${size}`;
+  const greeting = `Hi ${firstName(name)},`;
+  const intro = `${product.name} is back in size ${size}, as you asked.`;
+  const hurry =
+    left !== null && left <= LOW_STOCK
+      ? `Only ${left} left, so order soon if you'd like it.`
+      : "Sizes can sell out again quickly, so order soon if you'd like it.";
+  const line = [product.colour, `Size ${size}`].filter(Boolean).join(" · ");
+  const productBlock = `<table width="100%" cellpadding="0" cellspacing="0" border="0" role="presentation" style="margin:0 0 16px;">
+  <tr>
+    ${
+      product.image
+        ? `<td width="70" valign="top" style="width:70px;padding:0 14px 0 0;"><img src="${escapeHtml(product.image)}" alt="" width="56" style="display:block;width:56px;height:auto;border-radius:6px;border:0;"></td>`
+        : ""
+    }
+    <td valign="top">
+      <p style="margin:0;font-family:${SERIF};font-size:15px;font-weight:bold;color:${INK};">${escapeHtml(product.name)}</p>
+      <p style="margin:2px 0 0;${SMALL}">${escapeHtml(line)}</p>
+    </td>
+    <td valign="top" align="right" style="padding:0 0 0 12px;font-family:${SERIF};font-size:15px;color:${INK};white-space:nowrap;">${formatRupees(product.price)}</td>
+  </tr>
+</table>`;
+  const body = [
+    paragraph(escapeHtml(greeting)),
+    paragraph(escapeHtml(intro)),
+    productBlock,
+    paragraph(escapeHtml(hurry)),
+    productUrl ? button("Shop it now", productUrl) : "",
+  ].join("\n");
+  const text = [greeting, intro, `${product.name} (${line}): ${formatRupees(product.price)}`, hurry, productUrl ? `Shop it now: ${productUrl}` : null]
+    .filter(Boolean)
+    .join("\n\n");
+  const footer = `You asked us to email you when this size was back, and this is the only email about it. Questions? Write to <a href="mailto:${escapeHtml(supportEmail)}" style="color:${MUTED};text-decoration:underline;">${escapeHtml(supportEmail)}</a>.`;
+  return { subject, html: layout({ title: subject, preview: intro, heading: "It's back in stock", body, footer }), text: `${text}\n` };
+}
+
+// When something happened, in India's time, like "26 Dec 2026, 3:40 pm"
+const alertTime = (at: Date) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(at);
+
+const ownerItemLine = (item: EmailOrderItem) =>
+  [item.colour, `Size ${item.size}`, `Qty ${item.quantity}`, item.printedOn && `Custom print: ${item.printedOn}`].filter(Boolean).join(" · ");
+
+// To the owners when an order is placed: paid online, or to be paid on delivery. adminUrl is its page
+// in the admin panel, or null when the site's address isn't known (then there's no button). Replying
+// goes to the customer.
+export function renderOrderAlertEmail({ order, customer, adminUrl }: {
+  order: EmailOrder;
+  // null when the account was deleted in the meantime
+  customer: { name: string | null; email: string } | null;
+  adminUrl: string | null;
+}): Rendered {
+  const count = countHeading(order.items);
+  const subject = `New order ${order.number} · ${formatRupees(order.total)} · ${PAYMENT_METHOD_NAMES[order.paymentMethod]}`;
+  const printed = order.items.some((item) => item.printedOn);
+  const intro = `${customer?.name ?? order.address.fullName} placed order ${order.number}: ${count}, ${formatRupees(order.total)}, ${
+    order.paymentMethod === "cod" ? "to be paid on delivery" : "paid online"
+  }.${printed ? " It has a custom print." : ""}`;
+  const details: [string, string][] = [
+    ["Order", order.number],
+    ["Placed", alertTime(order.placedAt)],
+    ["Payment", `${PAYMENT_METHOD_NAMES[order.paymentMethod]}, ${formatRupees(order.total)}`],
+    ...(order.coupon ? [["Coupon", `${order.coupon.code} (−${formatRupees(order.coupon.discount)})`] as [string, string]] : []),
+    ["Customer", customer?.name ?? (customer ? "No name" : "Account deleted")],
+    ...(customer ? [["Email", customer.email] as [string, string]] : []),
+  ];
+  const items = order.items.map((item) => `${item.name} (${ownerItemLine(item)}): ${formatRupees(item.price * item.quantity)}`);
+  const address = addressLines(order.address);
+
+  const body = [
+    paragraph(escapeHtml(intro)),
+    rows(details),
+    subheading(count),
+    `<p style="margin:0;${TEXT}">${items.map(escapeHtml).join("<br>")}</p>`,
+    subheading("Delivery address"),
+    `<p style="margin:0 0 16px;${TEXT}">${address.map(escapeHtml).join("<br>")}</p>`,
+    adminUrl ? button("Open the order", adminUrl) : "",
+  ].join("\n");
+  const text = [
+    intro,
+    details.map(([label, value]) => `${label}: ${value}`).join("\n"),
+    `${count.toUpperCase()}\n${items.join("\n")}`,
+    `DELIVERY ADDRESS\n${address.join("\n")}`,
+    adminUrl ? `Open the order: ${adminUrl}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    subject,
+    html: layout({ title: subject, preview: intro, heading: "New order", body, footer: "Sent to the Kritayum owners when an order is placed." }),
+    text: `${text}\n`,
+  };
+}
+
+// To the owners when someone creates an account. Replying goes to them.
+export function renderNewCustomerAlertEmail({ name, email, joinedAt }: { name: string; email: string; joinedAt: Date }): Rendered {
+  const subject = `New customer: ${name}`;
+  const intro = `${name} created an account.`;
+  const details: [string, string][] = [
+    ["Name", name],
+    ["Email", email],
+    ["Joined", alertTime(joinedAt)],
+  ];
+  const body = [paragraph(escapeHtml(intro)), rows(details)].join("\n");
+  const text = [intro, details.map(([label, value]) => `${label}: ${value}`).join("\n")].join("\n\n");
+  return {
+    subject,
+    html: layout({ title: subject, preview: intro, heading: "New customer", body, footer: "Sent to the Kritayum owners when someone creates an account." }),
     text: `${text}\n`,
   };
 }

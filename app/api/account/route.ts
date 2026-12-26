@@ -1,9 +1,11 @@
 import { cookies } from "next/headers";
 import { withAccount } from "@/app/lib/account-api";
 import { deleteAccountCart } from "@/app/lib/cart";
+import { deleteCheckoutVisits } from "@/app/lib/checkout-visits";
 import { codeProblemResponse, readJsonBody } from "@/app/lib/http";
 import { checkLoginCode, consumeLoginCode } from "@/app/lib/login-code";
 import { limitKeys } from "@/app/lib/rate-limit";
+import { deleteAccountRestocks } from "@/app/lib/restock";
 import { SESSION_COOKIE } from "@/app/lib/session-token";
 import { SessionModel } from "@/app/models/session";
 import { UserModel } from "@/app/models/user";
@@ -26,6 +28,8 @@ export async function DELETE(request: Request) {
     await UserModel.deleteOne({ _id: user._id });
     await SessionModel.deleteMany({ user: user._id });
     await deleteAccountCart(user._id);
+    await deleteAccountRestocks(user._id);
+    await deleteCheckoutVisits(user._id);
     (await cookies()).delete(SESSION_COOKIE);
     return Response.json({ status: "deleted" });
   });

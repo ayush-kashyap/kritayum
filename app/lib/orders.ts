@@ -27,6 +27,7 @@ import { readPrintSpot, type DesignView, type PrintArea } from "@/app/lib/custom
 import { imageKey, imageUrl, readReturns, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
 import { giveBackStock, showStockNow, stockRecord, takeStock, type StockPiece } from "@/app/lib/stock-moves";
+import { noteCheckoutOrder, noteCheckoutPayment } from "@/app/lib/checkout-visits";
 import {
   createRazorpayOrder,
   isGenuinePayment,
@@ -249,8 +250,10 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
   if (order.status === "placed") {
     await removeFromAccountCart(user._id, boughtItems(order), order.coupon?.code ?? null);
     await emailOrderPlacedLater(order);
+    await noteCheckoutOrder(user._id, order.number);
     return { result: "placed", number: order.number };
   }
+  await noteCheckoutPayment(user._id, order.number);
   return paymentFor(order);
 }
 
@@ -278,6 +281,7 @@ export async function markOrderPaid(razorpayOrderId: string, paymentId: string, 
     // Only the first call gets here, so the customer is emailed once
     await removeFromAccountCart(order.user, boughtItems(order), order.coupon?.code ?? null);
     await emailOrderPlacedLater(order);
+    await noteCheckoutOrder(order.user, order.number);
     return order;
   }
   return OrderModel.findOne({ "payment.razorpayOrderId": razorpayOrderId });

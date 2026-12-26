@@ -69,6 +69,10 @@ export const LIMITS = {
   // Upload links for customers' designs
   designUploadsPerAccount: { action: "design-upload", limit: 40, windowMs: HOUR },
   designUploadsPerAccountDaily: { action: "design-upload-day", limit: 150, windowMs: DAY },
+  // Asking for, or calling off, an email when a sold-out size is back, per account
+  restockAlertsPerAccount: { action: "restock-alert", limit: 30, windowMs: HOUR },
+  // The checkout page noting a visit, per account
+  checkoutVisitsPerAccount: { action: "checkout-visit", limit: 60, windowMs: HOUR },
 } satisfies Record<string, Limit>;
 
 export type Limit = { action: string; limit: number; windowMs: number };

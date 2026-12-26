@@ -8,7 +8,7 @@
 // someone at their own level.
 
 // The parts of the admin panel, each a permission
-export const ADMIN_AREAS = ["orders", "products", "coupons", "menu", "emails", "settings", "team"] as const;
+export const ADMIN_AREAS = ["orders", "products", "coupons", "menu", "emails", "insights", "settings", "team"] as const;
 export type AdminArea = (typeof ADMIN_AREAS)[number];
 
 export const AREA_LABELS: Record<AdminArea, string> = {
@@ -17,6 +17,7 @@ export const AREA_LABELS: Record<AdminArea, string> = {
   coupons: "Coupons",
   menu: "Menu",
   emails: "Emails",
+  insights: "Insights",
   settings: "Settings",
   team: "Team",
 };
@@ -44,7 +45,7 @@ export const ROLES: Record<StaffRole, { label: string; rank: number; areas: read
   manager: {
     label: "Manager",
     rank: 60,
-    areas: ["orders", "products", "coupons", "menu", "emails", "team"],
+    areas: ["orders", "products", "coupons", "menu", "emails", "insights", "team"],
     description: "Runs the shop day to day, without its settings. Gives Catalog, Fulfilment and Marketing.",
   },
   catalog: {
@@ -62,8 +63,8 @@ export const ROLES: Record<StaffRole, { label: string; rank: number; areas: read
   marketing: {
     label: "Marketing",
     rank: 20,
-    areas: ["coupons", "emails"],
-    description: "Runs coupons and emails to customers.",
+    areas: ["coupons", "emails", "insights"],
+    description: "Runs coupons and emails to customers, and sees abandoned carts and checkouts.",
   },
 };
 

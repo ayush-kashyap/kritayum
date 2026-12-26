@@ -87,7 +87,8 @@ export type Cart = {
   total: number;
 };
 
-type User = Awaited<ReturnType<typeof getCurrentUser>>;
+// Whose cart it is: a signed-in customer, or null for a guest
+type User = Pick<NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>, "_id"> | null;
 
 // The cart's items with the shop's names, photos and prices, and its totals before any coupon.
 // couponLines are the items as coupons see them.
@@ -223,6 +224,13 @@ export const getCart = cache(async (): Promise<Cart> => {
   const { user, coupon, priced } = await loadItems();
   return withCoupon(user, priced, coupon);
 });
+
+// An account's cart as its customer would see it, for the admin panel's Insights
+export async function getAccountCart(userId: Types.ObjectId): Promise<Cart> {
+  const owner = { _id: userId };
+  const { lines, coupon } = await accountCart(userId);
+  return withCoupon(owner, await priceItems(owner, lines), coupon);
+}
 
 // The coupons the cart offers the visitor, with what each would take off their cart
 export async function getCouponOffers(): Promise<CouponOffer[]> {

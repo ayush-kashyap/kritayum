@@ -14,6 +14,7 @@ import {
 } from "@/app/lib/order-rules";
 import { currentProductsFor, PLACED, toOrderView, VIEW_FIELDS, type OrderRow } from "@/app/lib/orders";
 import { hasShipment, type Shipment } from "@/app/lib/shipment";
+import { emailBackInStockLater } from "@/app/lib/restock";
 import { giveBackOrderStock, showStockNow } from "@/app/lib/stock-moves";
 import { OrderModel } from "@/app/models/order";
 import { UserModel } from "@/app/models/user";
@@ -277,8 +278,10 @@ export async function cancelOrderByShop(number: string, { from, reason }: { from
     },
   );
   if (saved.modifiedCount === 0) return CHANGED;
-  // What it took from the stock goes back
-  showStockNow(await giveBackOrderStock(order._id));
+  // What it took from the stock goes back, and whoever was waiting for those sizes hears they're back
+  const restocked = await giveBackOrderStock(order._id);
+  showStockNow(restocked);
+  await emailBackInStockLater(restocked);
   await emailShopCancelledLater({ _id: order._id, number });
   return { result: "done" };
 }

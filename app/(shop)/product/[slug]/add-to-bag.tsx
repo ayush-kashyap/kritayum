@@ -12,6 +12,7 @@ import { isPrintArea, PRINT_AREAS, type Customisation } from "@/app/lib/custom-p
 import type { SizeChart } from "@/app/lib/size-chart";
 import { soldOut, stockNote, type SizeStock } from "@/app/lib/stock";
 import DesignPanel, { useDesign } from "./design-panel";
+import RestockAlerts from "./restock-alerts";
 import SizeChartButton from "./size-chart";
 
 // Square, with the same outline as the site's secondary buttons
@@ -52,6 +53,7 @@ export default function AddToBag({ productId, name, sizes, sizeChart, price, cus
   const sizeErrorId = `${id}-size-error`;
 
   const allGone = soldOut(stock);
+  const soldOutSizes = sizes.filter((option) => !available(option));
   // Not more than are left of the chosen size
   const most = Math.max(1, Math.min(MAX_QUANTITY, size ? (left(size) ?? MAX_QUANTITY) : MAX_QUANTITY));
   const chosenNote = size ? stockNote(left(size)) : null;
@@ -175,6 +177,7 @@ export default function AddToBag({ productId, name, sizes, sizeChart, price, cus
           chosenNote && <p className="mt-2 text-sm font-bold text-amber-700 dark:text-amber-400">{chosenNote} in size {size}</p>
         )}
       </fieldset>
+      {soldOutSizes.length > 0 && <RestockAlerts productId={productId} sizes={soldOutSizes} open={allGone} />}
 
       <div className="mt-5">
         {/* The stepper is named "Quantity" for screen readers already */}

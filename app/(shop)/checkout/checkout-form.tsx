@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Banknote, CreditCard, Palette, Plus, Shirt } from "lucide-react";
 import { primaryButtonClass, textButtonClass } from "@/app/components/forms/styles";
 import ShippingFee from "@/app/components/shipping-fee";
@@ -127,6 +127,13 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
   // Sent with the order, so pressing the button twice, or paying again after closing Razorpay's
   // window, comes back to the same order. A new choice of address or payment makes a new order.
   const checkoutKey = useRef<string | null>(null);
+  // Tells the shop once that checkout was opened, for the admin panel's Insights. Nothing waits for it.
+  const visitNoted = useRef(false);
+  useEffect(() => {
+    if (visitNoted.current) return;
+    visitNoted.current = true;
+    fetch("/api/checkout/visit", { method: "POST" }).catch(() => {});
+  }, []);
 
   function choose(change: () => void) {
     change();

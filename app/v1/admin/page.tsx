@@ -21,6 +21,7 @@ const AREA_PATHS: Record<AdminArea, string> = {
   coupons: "/v1/admin/coupons",
   menu: "/v1/admin/menu",
   emails: "/v1/admin/emails",
+  insights: "/v1/admin/insights",
   settings: "/v1/admin/settings",
   team: "/v1/admin/team",
 };

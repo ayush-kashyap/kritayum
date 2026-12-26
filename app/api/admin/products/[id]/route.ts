@@ -5,6 +5,7 @@ import { getCategoryTree } from "@/app/lib/categories";
 import { requireDatabase } from "@/app/lib/db";
 import { readJsonBody } from "@/app/lib/http";
 import { showProductChangesNow } from "@/app/lib/products";
+import { deleteProductRestocks } from "@/app/lib/restock";
 import { ProductModel } from "@/app/models/product";
 
 // Changes a product. Only the fields sent change, so { visible: false } just hides it. Admins only.
@@ -28,6 +29,7 @@ export async function DELETE(_request: Request, ctx: RouteContext<"/api/admin/pr
     await requireDatabase();
     const { deletedCount } = await ProductModel.deleteOne({ _id: id });
     if (deletedCount === 0) return productNotFoundResponse();
+    await deleteProductRestocks(id);
     showProductChangesNow();
     return Response.json({ deleted: true });
   });

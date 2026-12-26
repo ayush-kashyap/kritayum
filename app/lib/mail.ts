@@ -5,8 +5,9 @@ import type { EmailSender } from "@/app/lib/emails/composed-email";
 import { renderLoginCodeEmail, type CodePurpose } from "@/app/lib/emails/login-code-email";
 import { EmailSendModel } from "@/app/models/email-send";
 
-// Every email goes out by SMTP through Brevo (https://www.brevo.com): sign-in codes, order emails
-// and the emails written in the admin panel.
+// Every email to customers goes out by SMTP through Brevo (https://www.brevo.com): sign-in codes,
+// order emails and the emails written in the admin panel. Alerts to the shop's owners go through
+// Cloudflare instead (owner-alerts.ts).
 //
 // Settings, in .env.local:
 //   SMTP_HOST, SMTP_PORT  smtp-relay.brevo.com and 587 (switched to TLS with STARTTLS)
@@ -58,7 +59,7 @@ export function mailSettings() {
 
 export const emailSendingReady = () => mailSettings() !== null;
 
-const ADDRESS = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+export const ADDRESS = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 
 // "Name <address>" or a bare address. A bare one gets defaultName.
 function readSender(entry: string, defaultName: string): EmailSender | null {
@@ -123,6 +124,25 @@ export type Email = {
 
 const ONCE_DAYS = 30;
 
+// Runs send once for each key: the same key again within 30 days (a double click, two requests at
+// once, a retry) does nothing. When send throws, the key is freed, so trying again can send it.
+export async function sendOnce(key: string, send: () => Promise<unknown>) {
+  await requireDatabase();
+  const now = Date.now();
+  try {
+    await EmailSendModel.create({ _id: key, sentAt: new Date(now), purgeAt: new Date(now + ONCE_DAYS * 86_400_000) });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) return;
+    throw error;
+  }
+  try {
+    await send();
+  } catch (error) {
+    await EmailSendModel.deleteOne({ _id: key }).catch(() => undefined);
+    throw error;
+  }
+}
+
 // Sends one email the shop writes itself, like an order confirmation, once for each key: the same
 // key again within 30 days (a double click, two requests at once, a retry) sends nothing. Throws when
 // it can't be sent, and then frees the key, so trying again can send it. Without SMTP_HOST,
@@ -134,20 +154,9 @@ export async function sendEmail(email: Email, key: string) {
     console.info(`[dev] SMTP_HOST isn't set, so this email to ${email.to} wasn't sent: “${email.subject}”\n${email.text}`);
     return;
   }
-  await requireDatabase();
-  const now = Date.now();
-  try {
-    await EmailSendModel.create({ _id: key, sentAt: new Date(now), purgeAt: new Date(now + ONCE_DAYS * 86_400_000) });
-  } catch (error) {
-    if (isDuplicateKeyError(error)) return;
-    throw error;
-  }
-  try {
-    await mailer.sendMail({ from: email.from, to: email.to, replyTo: email.replyTo, subject: email.subject, html: email.html, text: email.text });
-  } catch (error) {
-    await EmailSendModel.deleteOne({ _id: key }).catch(() => undefined);
-    throw error;
-  }
+  await sendOnce(key, () =>
+    mailer.sendMail({ from: email.from, to: email.to, replyTo: email.replyTo, subject: email.subject, html: email.html, text: email.text }),
+  );
 }
 
 export type OutgoingEmail = {
