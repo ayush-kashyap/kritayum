@@ -101,7 +101,7 @@ export default function PrintSpotEditor({
   const photoRef = useRef<HTMLDivElement>(null);
 
   if (images.length === 0) {
-    return <p className={`${hintClass} mt-2`}>Add photos above to mark where each place is on them.</p>;
+    return <p className={`${hintClass} mt-2`}>Add photos to mark print places.</p>;
   }
 
   const info = PRINT_AREA_INFO[area];
@@ -162,11 +162,8 @@ export default function PrintSpotEditor({
   return (
     <fieldset className="mt-6">
       <legend className={labelClass}>
-        Where each place is on the photos <span className="font-normal text-muted-foreground">(for previews)</span>
+        Print positions <span className="font-normal text-muted-foreground">(for previews)</span>
       </legend>
-      <p className={hintClass}>
-        Mark each place on a photo, and customers see their design on the product before they buy. Places left unmarked show no preview.
-      </p>
 
       <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Place to mark">
         {areas.map((place) => (
@@ -186,7 +183,7 @@ export default function PrintSpotEditor({
         ))}
       </div>
 
-      <p className="mt-4 text-sm font-bold">The photo the {info.label.toLowerCase()} is on</p>
+      <p className="mt-4 text-sm font-bold">{info.label} photo</p>
       <ul className="mt-2 flex flex-wrap gap-2">
         {images.map((image, index) => {
           const src = imageUrl(image);
@@ -222,7 +219,7 @@ export default function PrintSpotEditor({
             >
               <Image
                 src={photoSrc}
-                alt={`The photo the ${info.label.toLowerCase()} is marked on`}
+                alt={`${info.label} photo`}
                 width={1080}
                 height={1440}
                 sizes="(min-width: 640px) 20rem, 90vw"
@@ -245,7 +242,7 @@ export default function PrintSpotEditor({
                 <div
                   role="group"
                   tabIndex={0}
-                  aria-label={`The ${info.label.toLowerCase()}: drag to move it, pull a corner to resize it. Arrow keys move it; Shift with arrow keys resizes it.`}
+                  aria-label={`${info.label} box: arrow keys move, Shift+arrows resize`}
                   onPointerDown={(event) => startDrag(event, "move")}
                   onKeyDown={onKeyDown}
                   className="absolute cursor-move border-2 border-primary bg-primary/20 shadow-[0_0_0_1px_rgb(255_255_255/0.8)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -276,28 +273,21 @@ export default function PrintSpotEditor({
                 Don&apos;t preview it
               </button>
             </div>
-            <p className={hintClass}>
-              Fit the box to where the {info.label.toLowerCase()} print goes on the garment. Designs are drawn as large as fit
-              {area === "front" || area === "back" ? ", at the top of the box" : ", in its middle"}.
-            </p>
           </div>
 
           <div>
             {sample ? (
-              <>
-                <PrintMockups prints={[{ area, src: sample, spot }]} />
-                <p className={hintClass}>A sample design, drawn as customers will see theirs.</p>
-              </>
+              <PrintMockups prints={[{ area, src: sample, spot }]} />
             ) : (
               <button type="button" className={`${secondaryButtonClass} h-10 px-4 text-sm`} onClick={() => setSample(sampleDesign())}>
                 <Sparkles className="size-4" aria-hidden="true" />
-                Try it with a sample design
+                Try a sample design
               </button>
             )}
           </div>
         </div>
       ) : (
-        <p className={`${hintClass} mt-3`}>Not marked. Choose the photo it&apos;s on to mark it.</p>
+        <p className={`${hintClass} mt-3`}>Not marked. Pick a photo.</p>
       )}
     </fieldset>
   );

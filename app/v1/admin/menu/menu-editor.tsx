@@ -143,7 +143,7 @@ export default function MenuEditor({ menu, focusPath }: { menu: AdminMenu; focus
     const { status, data } = await sendJson("/api/admin/categories/built-in", "POST");
     setBusy(false);
     if (status !== 200) return setError(data.error ?? GENERIC_ERROR);
-    setNotice("The menu is saved. You can change it now.");
+    setNotice("Menu saved.");
     // The button goes once it's saved. A category the admin came to edit opens its form, which takes the focus.
     if (!focused) focusNext.current = FIRST_EDIT;
     refresh();
@@ -213,7 +213,7 @@ export default function MenuEditor({ menu, focusPath }: { menu: AdminMenu; focus
                           <a href={node.path} target="_blank" rel="noopener" className="hover:text-brand hover:underline">
                             {wrappingPath(node.path)}
                             <ExternalLink className="ml-1 inline size-3 align-[-0.0625rem]" aria-hidden="true" />
-                            <span className="sr-only">(opens its page in a new tab)</span>
+                            <span className="sr-only">(opens in a new tab)</span>
                           </a>
                         ) : (
                           <span>{wrappingPath(node.path)}</span>
@@ -333,10 +333,6 @@ export default function MenuEditor({ menu, focusPath }: { menu: AdminMenu; focus
           <h2 id="built-in-menu" className="text-xl font-bold text-brand">
             The shop is using the built-in menu
           </h2>
-          <p className="mt-2 max-w-prose text-muted-foreground">
-            It comes with the site. To change it, first save it to the database. The shop looks the same until you
-            make a change.
-          </p>
           <button type="button" onClick={saveBuiltIn} disabled={busy || refreshing} className={`${primaryButtonClass} mt-4`}>
             {busy || refreshing ? "Saving…" : "Save the menu and start editing"}
           </button>
@@ -355,13 +351,6 @@ export default function MenuEditor({ menu, focusPath }: { menu: AdminMenu; focus
           <Plus className="size-5" aria-hidden="true" />
           Add a top item
         </button>
-      )}
-      {editable && (
-        <p className={`${hintClass} mt-4 max-w-prose`}>
-          Top items show in the header. Under them come groups, the headings in each drop-down, and under those the
-          categories products are listed in. Changes show in the shop at once; a new category&apos;s page can take a
-          minute to open.
-        </p>
       )}
     </div>
   );
@@ -391,10 +380,10 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
 
   useEffect(() => nameInput.current?.focus(), []);
 
-  const field = (key: string) => ({
+  const field = (key: string, hint = true) => ({
     id: `${formId}-${key}`,
     "aria-invalid": Boolean(fieldErrors[key]),
-    "aria-describedby": [fieldErrors[key] ? `${formId}-${key}-error` : null, `${formId}-${key}-hint`].filter(Boolean).join(" "),
+    "aria-describedby": [fieldErrors[key] ? `${formId}-${key}-error` : null, hint ? `${formId}-${key}-hint` : null].filter(Boolean).join(" ") || undefined,
   });
   const errorFor = (key: string) =>
     fieldErrors[key] && (
@@ -413,14 +402,7 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
       ? await sendJson<{ movedProducts?: number }>(`/api/admin/categories/${node.id}`, "PATCH", details)
       : await sendJson<{ movedProducts?: number }>("/api/admin/categories", "POST", { parentId, ...details });
     setBusy(false);
-    if (status === 200 || status === 201) {
-      const moved = data.movedProducts ?? 0;
-      return onDone(
-        node
-          ? `Saved ${name.trim()}.${moved > 0 ? ` ${moved === 1 ? "Its product moved" : `Its ${moved} products moved`} to the new address.` : ""}`
-          : `Added ${name.trim()}.`,
-      );
-    }
+    if (status === 200 || status === 201) return onDone(node ? `Saved ${name.trim()}.` : `Added ${name.trim()}.`);
     const fields = (data.fields ?? {}) as Record<string, string>;
     setFieldErrors(fields);
     setError(data.fields ? "Check the highlighted details." : (data.error ?? GENERIC_ERROR));
@@ -445,9 +427,9 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
   const deleteBlocker = !node
     ? null
     : node.children.length > 0
-      ? "It has categories under it, so it can't be deleted until they are. You can hide it instead."
+      ? "Can't delete while it has categories under it. Hide it instead."
       : node.productCount > 0
-        ? `${products(node.productCount)} ${node.productCount === 1 ? "is" : "are"} listed in it, so it can't be deleted until ${node.productCount === 1 ? "it's" : "they're"} moved to another category. You can hide it instead.`
+        ? `Can't delete while ${products(node.productCount)} ${node.productCount === 1 ? "is" : "are"} in it. Hide it instead.`
         : null;
 
   return (
@@ -464,7 +446,7 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
           </label>
           <input
             ref={nameInput}
-            {...field("name")}
+            {...field("name", false)}
             className={inputClass}
             maxLength={CATEGORY_LIMITS.name}
             value={name}
@@ -473,9 +455,6 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
               if (!slugTyped) setSlug(slugFrom(event.target.value).slice(0, CATEGORY_LIMITS.slug));
             }}
           />
-          <p id={`${formId}-name-hint`} className={hintClass}>
-            As the menu shows it, like Western Wear.
-          </p>
           {errorFor("name")}
         </div>
         <div>
@@ -495,7 +474,7 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
             }}
           />
           <p id={`${formId}-slug-hint`} className={hintClass}>
-            Its page&apos;s address: {wrappingPath(address)}
+            Address: {wrappingPath(address)}
             {slugChanged && (node.children.length > 0 || node.productCount > 0) && (
               <span className="block">
                 {[
@@ -523,7 +502,7 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
             onChange={(event) => setDescription(event.target.value)}
           />
           <p id={`${formId}-description-hint`} className={hintClass}>
-            What search engines show for its page. Pages without one get a general description.
+            Shown in search results.
           </p>
           {errorFor("description")}
         </div>
@@ -540,7 +519,7 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
               Show in the shop
             </label>
             <p id={`${formId}-visible-hint`} className={`${hintClass} mt-1`}>
-              Hidden, it and everything under it leave the menu and their pages close. Products stay saved.
+              Hiding it also hides everything under it.
             </p>
             {errorFor("visible")}
           </div>
@@ -568,7 +547,7 @@ function CategoryForm({ node, parentId, parentPath, onCancel, onDone }: {
       </div>
       {node && confirmingDelete && (
         <div role="group" aria-label={`Delete ${node.name}?`} className="mt-4 rounded-xl border border-destructive/40 bg-destructive/5 p-4">
-          <p className="text-sm">Delete {node.name} for good? This can&apos;t be undone.</p>
+          <p className="text-sm">Delete {node.name}? This can&apos;t be undone.</p>
           <div className="mt-3 flex flex-wrap gap-3">
             <button
               type="button"

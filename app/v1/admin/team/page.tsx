@@ -34,9 +34,7 @@ function PersonCell({ person, you }: { person: TeamPerson; you: boolean }) {
       </span>
       {person.name && <span className="block truncate text-muted-foreground">{person.email}</span>}
       {!person.ready && (
-        <span className="block text-xs text-muted-foreground">
-          {person.name ? "Hasn't set a password yet" : "Hasn't signed up yet"}: can&apos;t open the panel until then
-        </span>
+        <span className="block text-xs text-muted-foreground">{person.name ? "Hasn't set a password yet" : "Hasn't signed up yet"}</span>
       )}
     </td>
   );
@@ -58,7 +56,7 @@ function inviteTexts(invite: TeamInvite) {
     sentText: `Sent by ${invite.invitedByName ? `${invite.invitedByName} (${invite.invitedBy})` : invite.invitedBy} on ${formatDateTime(invite.sentAt)}${
       invite.hasAccount ? "" : " · no account yet"
     }`,
-    linkText: invite.linkWorks ? `Link works until ${formatDate(invite.linkExpiresAt)}` : "Its link has stopped working",
+    linkText: invite.linkWorks ? `Link expires ${formatDate(invite.linkExpiresAt)}` : "Link expired",
   };
 }
 
@@ -82,29 +80,19 @@ async function Team() {
   return (
     <div className="flex flex-col gap-6">
       {givable.length > 0 && (
-        <Section
-          icon={UserPlus}
-          title="Add someone"
-          headingId="add-member"
-          description={`As ${ROLES[admin.role].label}, you can give ${givable.map((role) => ROLES[role].label).join(", ")}.`}
-        >
+        <Section icon={UserPlus} title="Add someone" headingId="add-member">
           <AddMember roles={givable} />
         </Section>
       )}
 
       {(invites.length > 0 || givable.length > 0) && (
-        <Section
-          icon={MailPlus}
-          title="Invitations"
-          headingId="team-invites"
-          description={`People join, or get a new role, once they open the emailed link and enter the code. Only whoever sent an invitation sees its codes; each works once, for ${CODE_MINUTES} minutes.`}
-        >
+        <Section icon={MailPlus} title="Invitations" headingId="team-invites" description={`Codes work once, for ${CODE_MINUTES} minutes.`}>
           {invites.length === 0 ? (
             <p className="text-sm text-muted-foreground">No invitations waiting.</p>
           ) : (
             <ul className="divide-y rounded-xl border">
               {invites.map((invite) => (
-                <InviteItem key={invite.id} invite={invite} codeMinutes={CODE_MINUTES} {...inviteTexts(invite)} />
+                <InviteItem key={invite.id} invite={invite} {...inviteTexts(invite)} />
               ))}
             </ul>
           )}
@@ -120,7 +108,7 @@ async function Team() {
         {/* relative: so the hidden labels inside are clipped too, rather than widening the page on phones */}
         <div className="relative mt-4 overflow-x-auto rounded-2xl border bg-card">
           <table className="w-full min-w-[52rem] text-left">
-            <caption className="sr-only">Everyone who can open the admin panel, highest role first</caption>
+            <caption className="sr-only">Team members</caption>
             <thead className="border-b text-xs tracking-wider text-muted-foreground uppercase">
               <tr>
                 <th scope="col" className="px-4 py-3 font-bold">
@@ -133,7 +121,7 @@ async function Team() {
                   Added
                 </th>
                 <th scope="col" className="px-4 py-3 text-right font-bold">
-                  <span className="sr-only">Change or remove</span>
+                  <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
@@ -147,7 +135,7 @@ async function Team() {
                   <td className="px-4 py-3 text-muted-foreground">Set on the server</td>
                   <td className="px-4 py-3 text-right text-muted-foreground">
                     <span aria-hidden="true">—</span>
-                    <span className="sr-only">Can only be changed on the server</span>
+                    <span className="sr-only">Set on the server</span>
                   </td>
                 </tr>
               ))}
@@ -175,7 +163,7 @@ async function Team() {
                           —
                         </span>
                         <span className="sr-only">
-                          {member.email === admin.email ? "You can't change your own role" : "Only someone ranked above this role can change it"}
+                          {member.email === admin.email ? "You can't change your own role" : "You can't change this role"}
                         </span>
                       </>
                     )}
@@ -185,17 +173,10 @@ async function Team() {
             </tbody>
           </table>
         </div>
-        {members.length === 0 && (
-          <p className="mt-3 text-sm text-muted-foreground">Nobody else is on the team yet. Add someone above to share the work.</p>
-        )}
+        {members.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Nobody else is on the team yet.</p>}
       </section>
 
-      <Section
-        icon={ShieldCheck}
-        title="What each role can do"
-        headingId="roles"
-        description="Each role gives and changes only the roles below it, for people below it. Super admins are set on the server only."
-      >
+      <Section icon={ShieldCheck} title="What each role can do" headingId="roles">
         <dl className="divide-y rounded-xl border">
           {(["super-admin", ...STAFF_ROLES] as const).map((role) => (
             <div key={role} className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
@@ -209,7 +190,7 @@ async function Team() {
         </dl>
       </Section>
 
-      <Section icon={History} title="History" headingId="team-history" description="Every change to the team, newest first. It can't be edited.">
+      <Section icon={History} title="History" headingId="team-history">
         {changes.length === 0 ? (
           <p className="text-sm text-muted-foreground">No changes yet.</p>
         ) : (
@@ -243,7 +224,7 @@ function TeamSkeleton() {
 export default function AdminTeamPage() {
   return (
     <>
-      <PageHeading title="Team" description="Who can open the admin panel, and what each person can do there." />
+      <PageHeading title="Team" />
       <div className="mt-8">
         <Suspense fallback={<TeamSkeleton />}>
           <Team />

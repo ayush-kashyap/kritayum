@@ -88,10 +88,9 @@ const errorResponse = (status: number, error: string, reason: string) => Respons
 
 const memberGoneResponse = () => errorResponse(404, "This person isn't on the team any more.", "not-found");
 
-const changedMeanwhileResponse = () => errorResponse(409, "Someone changed this person's role a moment ago. Check it, then try again.", "changed");
+const changedMeanwhileResponse = () => errorResponse(409, "Someone changed this person's role a moment ago, so try again.", "changed");
 
-const notYoursResponse = (role: StaffRole) =>
-  errorResponse(403, `As ${ROLES[role].label}, you can only change people whose role is below yours.`, "not-allowed");
+const notYoursResponse = (role: StaffRole) => errorResponse(403, `As ${ROLES[role].label}, you can only change roles below yours.`, "not-allowed");
 
 // Counts the change against the person's limit, so a stolen session can't churn the team
 const takeChange = (actor: Staff) => accountLimit([LIMITS.teamChangesPerAccount], actor._id, "That's a lot of team changes in a row.");
@@ -117,7 +116,7 @@ export async function addStaffMember(actor: Staff, body: Record<string, unknown>
   const role = body.role;
   const fields: Record<string, string> = {};
   if (!email) fields.email = "Enter a valid email address";
-  else if (isSuperAdminEmail(email)) fields.email = "This address is a super admin already, set on the server";
+  else if (isSuperAdminEmail(email)) fields.email = "This address is a super admin already";
   if (!isGrantableRole(role) || !rolesGivenBy(actor.role).includes(role)) fields.role = "Choose one of the roles you can give";
   if (!email || !isGrantableRole(role) || Object.keys(fields).length > 0) return fieldErrorsResponse(fields);
 
@@ -127,14 +126,14 @@ export async function addStaffMember(actor: Staff, body: Record<string, unknown>
   const [members, invites] = await Promise.all([StaffMemberModel.countDocuments(), StaffInviteModel.countDocuments({ from: null })]);
   // Invitations to join hold a place until they're accepted or called off
   if (members + invites >= MAX_STAFF) {
-    return errorResponse(409, `The team has the most people it can (${MAX_STAFF}). Remove someone who no longer needs access first.`, "team-full");
+    return errorResponse(409, `The team is full (${MAX_STAFF} people), so remove someone first.`, "team-full");
   }
   if (await StaffMemberModel.exists({ email })) {
     return Response.json(
       {
         error: "Check the highlighted details",
         reason: "already-on-team",
-        fields: { email: "This address is on the team already. Change their role in the list instead." },
+        fields: { email: "This address is on the team already" },
       },
       { status: 409 },
     );

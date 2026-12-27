@@ -224,7 +224,7 @@ export function DeliveryReceipt({ order, shop, site }: { order: OrderView; shop:
       <div className="mt-[6mm] border-t border-black pt-[2mm] text-[9pt]">
         <p className="font-bold">Thank you for shopping with Kritayum.</p>
         <p>
-          Questions about this order? Write to {SUPPORT_EMAIL}
+          Questions? Write to {SUPPORT_EMAIL}
           {site ? ` or visit ${site}` : ""}.
         </p>
       </div>

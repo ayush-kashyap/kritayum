@@ -121,7 +121,7 @@ function Details({ order }: { order: AdminOrderView }) {
             </a>
           </>
         ) : (
-          <p className="mt-3 text-muted-foreground">The account was deleted.</p>
+          <p className="mt-3 text-muted-foreground">Account deleted.</p>
         )}
       </section>
 
@@ -153,7 +153,7 @@ function Details({ order }: { order: AdminOrderView }) {
           </a>
         </p>
         {order.addressChangedAt && (
-          <p className="mt-3 border-t pt-3 text-sm text-muted-foreground">Changed by the customer on {formatDateTime(order.addressChangedAt)}.</p>
+          <p className="mt-3 border-t pt-3 text-sm text-muted-foreground">Changed by customer, {formatDateTime(order.addressChangedAt)}</p>
         )}
       </section>
 

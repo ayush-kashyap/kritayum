@@ -65,7 +65,7 @@ const smallButtonClass =
 const outlineButtonClass = `${smallButtonClass} border-primary/40 text-brand hover:bg-primary/5`;
 
 // A code, to read out or copy: in groups of five, with how long it still works
-function CodeBox({ email, code, expiresAt, codeMinutes }: { email: string; code: string; expiresAt: string; codeMinutes: number }) {
+function CodeBox({ email, code, expiresAt }: { email: string; code: string; expiresAt: string }) {
   const now = useSyncExternalStore(subscribeToClock, nowInSeconds, () => 0);
   const left = Math.floor(new Date(expiresAt).getTime() / 1000) - now;
   const [copied, setCopied] = useState(false);
@@ -75,16 +75,12 @@ function CodeBox({ email, code, expiresAt, codeMinutes }: { email: string; code:
     return () => clearTimeout(timer);
   }, [copied]);
   if (now > 0 && left <= 0) {
-    return (
-      <p className="mt-2 text-muted-foreground">
-        The code has stopped working. Make a new one when they&apos;re ready to accept: it works for {codeMinutes} minutes.
-      </p>
-    );
+    return <p className="mt-2 text-muted-foreground">Code expired. Make a new one when they&apos;re ready.</p>;
   }
 
   return (
     <div className="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
-      <p className="text-sm">Give this code to {email} yourself (not by email). They enter it on the invitation page. Only you can see it.</p>
+      <p className="text-sm">Share this code with {email}. Only you can see it.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <code aria-label={`Code: ${code.split("").join(" ")}`} className="font-mono text-lg font-bold tracking-widest text-brand select-all">
           {code.match(/.{1,5}/g)?.join(" ")}
@@ -104,26 +100,14 @@ function CodeBox({ email, code, expiresAt, codeMinutes }: { email: string; code:
         </button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground" aria-live="off">
-        Works once, for {countdownText(left)} more.
+        Expires in {countdownText(left)}.
       </p>
     </div>
   );
 }
 
 // One invitation waiting, with what the viewer can do with it. The dates come formatted from the server.
-export function InviteItem({
-  invite,
-  roleText,
-  sentText,
-  linkText,
-  codeMinutes,
-}: {
-  invite: TeamInvite;
-  roleText: string;
-  sentText: string;
-  linkText: string;
-  codeMinutes: number;
-}) {
+export function InviteItem({ invite, roleText, sentText, linkText }: { invite: TeamInvite; roleText: string; sentText: string; linkText: string }) {
   const router = useRouter();
   const stored = parseStored(
     useSyncExternalStore(
@@ -156,7 +140,7 @@ export function InviteItem({
       if (kind === "code" && typeof data.code === "string" && typeof data.codeExpiresAt === "string") {
         rememberCode(invite.id, data.code, data.codeExpiresAt);
       }
-      if (kind === "email") setNotice(`Emailed ${invite.email} again. The link in the last email no longer works.`);
+      if (kind === "email") setNotice("Sent again. The old link no longer works.");
     } else {
       setError(data.error ?? GENERIC_ERROR);
     }
@@ -171,7 +155,7 @@ export function InviteItem({
           <span className="block">{roleText}</span>
           <span className="block text-muted-foreground">{sentText}</span>
           <span className={`block ${invite.linkWorks ? "text-muted-foreground" : "text-destructive"}`}>{linkText}</span>
-          {!invite.emailed && <span className="block text-destructive">The email couldn&apos;t be sent. Email it again.</span>}
+          {!invite.emailed && <span className="block text-destructive">The email couldn&apos;t be sent.</span>}
         </div>
         {invite.canHandle && (
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -216,7 +200,7 @@ export function InviteItem({
                   type="button"
                   className={`${smallButtonClass} border-destructive/50 text-destructive hover:bg-destructive/5`}
                   disabled={working}
-                  aria-label={`Call off the invitation to ${invite.email}`}
+                  aria-label={`Call off invitation to ${invite.email}`}
                   onClick={() => setConfirming(true)}
                 >
                   Call off
@@ -228,17 +212,17 @@ export function InviteItem({
       </div>
 
       {invite.mine && code ? (
-        <CodeBox email={invite.email} code={code.code} expiresAt={code.expiresAt} codeMinutes={codeMinutes} />
+        <CodeBox email={invite.email} code={code.code} expiresAt={code.expiresAt} />
       ) : invite.mine ? (
         <p className="mt-2 text-muted-foreground">
           {invite.linkWorks
             ? invite.codeWorks
-              ? "A code is out, but it's hidden once you leave the page. Make a new one to see it: the old one stops working."
-              : `No code works now. Make a new one when they're ready to accept: it works for ${codeMinutes} minutes.`
-            : "Email it again for a new link, then make a code."}
+              ? "Code hidden. A new code replaces it."
+              : "No active code. Make one when they're ready."
+            : "Email it again, then make a code."}
         </p>
       ) : (
-        <p className="mt-2 text-muted-foreground">Only {invite.invitedBy}, who sent it, can see its codes.</p>
+        <p className="mt-2 text-muted-foreground">Only {invite.invitedBy} can see its codes.</p>
       )}
 
       {notice && (

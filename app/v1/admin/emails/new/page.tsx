@@ -55,10 +55,7 @@ export default function NewEmailPage({ searchParams }: PageProps<"/v1/admin/emai
   return (
     <>
       <BackLink href="/v1/admin/emails">All emails</BackLink>
-      <PageHeading
-        title="New email"
-        description="Write it here and it's sent in the shop's email design, through Brevo. Check the preview, or send yourself a test first."
-      />
+      <PageHeading title="New email" />
       <div className="mt-8">
         <Suspense
           fallback={

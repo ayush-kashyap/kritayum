@@ -25,7 +25,7 @@ const FILTER_NAMES: Record<ProductFilter, string> = {
   all: "All",
   visible: "In the shop",
   hidden: "Hidden",
-  "on-sale": "With a discount",
+  "on-sale": "On sale",
 };
 
 type ListParams = { search: string; filter: ProductFilter; page: number };
@@ -74,14 +74,13 @@ async function ProductList({ searchParams }: { searchParams: PageProps<"/v1/admi
     <>
       {one(rawParams.deleted) === "1" && (
         <p role="status" className="mb-5 rounded-xl border bg-card px-4 py-3">
-          The product was deleted.
+          Product deleted.
         </p>
       )}
       {/* After adding a product, which is first in the list (newest first) */}
       {(one(rawParams.added) === "visible" || one(rawParams.added) === "hidden") && (
         <p role="status" className="mb-5 rounded-xl border bg-card px-4 py-3">
-          Product added.{" "}
-          {one(rawParams.added) === "visible" ? "It's in the shop now." : "It's hidden from the shop until you show it."}
+          Product added.{one(rawParams.added) === "hidden" ? " It's hidden." : ""}
         </p>
       )}
 
@@ -130,10 +129,7 @@ async function ProductList({ searchParams }: { searchParams: PageProps<"/v1/admi
       {products.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed p-8 text-center">
           {total === 0 && !params.search && params.filter === "all" ? (
-            <>
-              <p className="font-bold text-brand">No products yet</p>
-              <p className="mt-1 text-muted-foreground">The home page shows sample products until you add one.</p>
-            </>
+            <p className="font-bold text-brand">No products yet</p>
           ) : (
             <p className="text-muted-foreground">
               No products match{params.search ? <> &ldquo;{params.search}&rdquo;</> : " this choice"}.{" "}
@@ -198,7 +194,7 @@ async function ProductList({ searchParams }: { searchParams: PageProps<"/v1/admi
                     <td className="max-w-56 px-4 py-3">
                       {/* Products added before categories, or whose category left the menu, need one chosen */}
                       {product.category ? (
-                        (categoryLabel(categories, product.category) ?? <span className="text-destructive">Not in the menu any more</span>)
+                        (categoryLabel(categories, product.category) ?? <span className="text-destructive">Not in the menu</span>)
                       ) : (
                         <span className="text-destructive">No category</span>
                       )}
@@ -271,7 +267,6 @@ export default function AdminProductsPage({ searchParams }: PageProps<"/v1/admin
     <>
       <PageHeading
         title="Products"
-        description="Everything the shop sells. Hidden products stay saved but don't show on the site."
         action={
           <Link href="/v1/admin/products/new" className={primaryButtonClass}>
             <Plus className="size-5" aria-hidden="true" />

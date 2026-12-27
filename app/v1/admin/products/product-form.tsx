@@ -35,7 +35,7 @@ import {
 import Select from "@/app/components/forms/select";
 import SubmitButton from "@/app/components/forms/submit-button";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
-import { categoryLabel, findCategory, isProductCategory, type MenuCategory } from "@/app/lib/category-tree";
+import { findCategory, type MenuCategory } from "@/app/lib/category-tree";
 import PrintAreaIcon from "@/app/components/print-area-icon";
 import { formatRupees } from "@/app/lib/cart-rules";
 import {
@@ -254,10 +254,10 @@ const stockInputId = (index: number) => (index === 0 ? "product-stock" : `produc
 const onlyDigits = (text: string) => text.replace(/\D/g, "").slice(0, 7);
 
 // The ways a product can be returned, as the admin chooses between them
-const RETURN_CHOICES: { value: ReturnPolicy; label: string; hint: string }[] = [
-  { value: "return", label: "Returnable", hint: "Customers can send it back for a refund." },
-  { value: "exchange", label: "Exchange only", hint: "Customers can swap it, but don't get their money back." },
-  { value: "none", label: "Not returnable", hint: "The sale is final, as is usual for custom prints." },
+const RETURN_CHOICES: { value: ReturnPolicy; label: string }[] = [
+  { value: "return", label: "Returnable" },
+  { value: "exchange", label: "Exchange only" },
+  { value: "none", label: "Not returnable" },
 ];
 
 // Why a chosen file can't be uploaded, or null when it can
@@ -280,11 +280,11 @@ async function uploadPhoto(file: File) {
   try {
     response = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
   } catch {
-    throw new Error("R2 couldn't be reached. Check your connection, and that the bucket's CORS policy allows this site.");
+    throw new Error("Couldn't reach R2: check your connection and the bucket's CORS policy.");
   }
   if (!response.ok) {
     throw new Error(
-      response.status === 403 ? "R2 refused it. Check the R2 keys in .env.local." : `R2 answered with error ${response.status}. Try again.`,
+      response.status === 403 ? "R2 refused it: check the R2 keys in .env.local." : `R2 error ${response.status}. Try again.`,
     );
   }
   return data.key;
@@ -369,7 +369,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
 
   function addCustomSize() {
     const size = customSize.trim().replace(/\s+/g, " ");
-    if (!size) return setSizeError("Type a size first, like 28 or 2-3 Y");
+    if (!size) return setSizeError("Type a size first");
     if (size.length > 30) return setSizeError("Keep a size to 30 characters");
     if (values.sizes.some((s) => s.toLowerCase() === size.toLowerCase())) return setSizeError("That size is already added");
     if (values.sizes.length >= MAX_SIZES) return setSizeError(`Give at most ${MAX_SIZES} sizes`);
@@ -387,8 +387,8 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
     if (ready.length > room) {
       problems.push(
         room > 0
-          ? `A product has at most ${MAX_PHOTOS} photos, so only the first ${room} of these were uploaded.`
-          : `A product has at most ${MAX_PHOTOS} photos. Remove one to add another.`,
+          ? `Max ${MAX_PHOTOS} photos: only the first ${room} were uploaded.`
+          : `Max ${MAX_PHOTOS} photos. Remove one to add another.`,
       );
       ready = ready.slice(0, Math.max(room, 0));
     }
@@ -502,7 +502,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
       setSaved(next);
       setValues(next);
       setStockFrom(data.product.stock);
-      setNotice(next.visible ? "Saved. The shop shows the change now." : "Saved. It's hidden from the shop.");
+      setNotice(next.visible ? "Saved." : "Saved. Hidden from the shop.");
       setBusy(false);
       // Updates the page's heading, and drops the "Product added" note of a product just added
       router.replace(`/v1/admin/products/${product.id}`, { scroll: false });
@@ -536,16 +536,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
   function updateArea(area: PrintArea, patch: Partial<CustomisationDraft["areas"][PrintArea]>) {
     updateCustom({ areas: { ...values.customisation.areas, [area]: { ...values.customisation.areas[area], ...patch } } });
   }
-  // What the product page will offer, once every place chosen has a price
   const chosenAreas = PRINT_AREAS.filter((area) => custom.areas[area].on);
-  const printPreview =
-    chosenAreas.length === 0
-      ? "Choose at least one place customers can print on."
-      : chosenAreas.some((area) => custom.areas[area].price === "")
-        ? "Enter a price for each place chosen to see what customers are offered."
-        : `Customers can print on: ${chosenAreas
-            .map((area) => `${PRINT_AREA_INFO[area].label} (${Number(custom.areas[area].price) > 0 ? `+${formatRupees(Number(custom.areas[area].price))}` : "free"})`)
-            .join(", ")}.${custom.required ? " It's only sold printed." : ""}`;
 
   const describe = (field: Field, hintId?: string) =>
     [fieldErrors[field] ? `product-${field}-error` : null, hintId].filter(Boolean).join(" ") || undefined;
@@ -561,7 +552,6 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
   const off = values.price && values.mrp ? percentOff(price, mrp) : 0;
   const customSizes = values.sizes.filter((size) => !SIZE_PRESETS.includes(size));
   const { known: categoryKnown, levels } = categoryLevels(categories, values.category);
-  const categoryChosen = isProductCategory(categories, values.category);
   const hasReturnDays = values.returnPolicy === "return" || values.returnPolicy === "exchange";
   const returnDays = Number(values.returnDays);
   // What the product page will say, once there's enough to say it
@@ -604,12 +594,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 maxLength={40}
                 value={values.colour}
                 aria-invalid={Boolean(fieldErrors.colour)}
-                aria-describedby={describe("colour", "product-colour-hint")}
+                aria-describedby={describe("colour")}
                 onChange={(event) => update({ colour: event.target.value }, "colour")}
               />
-              <p id="product-colour-hint" className={hintClass}>
-                Shown under the name, like Maroon.
-              </p>
               {errorFor("colour")}
             </div>
             <div>
@@ -631,16 +618,14 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 }}
               />
               <p id="product-slug-hint" className={hintClass}>
-                {isNew
-                  ? "Made from the name and colour. It becomes part of the product's page address."
-                  : "Part of the product's page address: changing it changes the address."}
+                {isNew ? "Part of the page address." : "Changing it changes the page address."}
               </p>
               {errorFor("slug")}
             </div>
           </div>
         </Section>
 
-        <Section icon={FolderTree} title="Category" headingId="product-category-heading" description="Where it's listed in the shop's menu.">
+        <Section icon={FolderTree} title="Category" headingId="product-category-heading">
           {/* Side by side only when each list is wide enough for its longest names; stacked otherwise */}
           <div className="@container">
             <div role="group" aria-labelledby="product-category-heading" className="grid grid-cols-1 gap-5 @min-[45rem]:grid-cols-3">
@@ -654,7 +639,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                     value={level.value}
                     disabled={level.options.length === 0}
                     aria-invalid={Boolean(fieldErrors.category)}
-                    aria-describedby={describe("category", "product-category-hint")}
+                    aria-describedby={describe("category", categoryKnown ? undefined : "product-category-hint")}
                     // A level left empty goes back to the one above; a new choice clears the levels below
                     onChange={(event) => update({ category: event.target.value || level.parent }, "category")}
                   >
@@ -669,17 +654,11 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
               ))}
             </div>
           </div>
-          <p id="product-category-hint" className={hintClass} aria-live="polite">
-            {!categoryKnown ? (
-              <span className="text-destructive">
-                Its category, {values.category}, isn&apos;t in the shop&apos;s menu any more. Choose another.
-              </span>
-            ) : categoryChosen ? (
-              <>Listed under {categoryLabel(categories, values.category)}.</>
-            ) : (
-              "Choose a department, then its category and subcategory."
-            )}
-          </p>
+          {!categoryKnown && (
+            <p id="product-category-hint" className={`${hintClass} text-destructive`}>
+              {values.category} isn&apos;t in the menu any more. Choose another.
+            </p>
+          )}
           {errorFor("category")}
         </Section>
 
@@ -687,13 +666,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             {(
               [
-                ["price", "Price", "What the customer pays."],
-                ["mrp", "MRP", "The printed price before the discount. Leave it empty when there's none."],
-                [
-                  "shippingFee",
-                  "Shipping fee",
-                  "Added once to an order with this product, however many are bought. Leave it empty for free shipping.",
-                ],
+                ["price", "Price", null],
+                ["mrp", "MRP", "Price before discount."],
+                ["shippingFee", "Shipping fee", "Charged once per order. Empty means free."],
               ] as const
             ).map(([field, label, hint]) => (
               <div key={field}>
@@ -711,29 +686,30 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                     inputMode="numeric"
                     value={values[field]}
                     aria-invalid={Boolean(fieldErrors[field])}
-                    aria-describedby={describe(field, `product-${field}-hint`)}
+                    aria-describedby={describe(field, hint ? `product-${field}-hint` : undefined)}
                     onChange={(event) => {
                       const digits = onlyDigits(event.target.value);
                       update({ [field]: digits }, field);
                     }}
                   />
                 </div>
-                <p id={`product-${field}-hint`} className={hintClass}>
-                  {hint}
-                </p>
+                {hint && (
+                  <p id={`product-${field}-hint`} className={hintClass}>
+                    {hint}
+                  </p>
+                )}
                 {errorFor(field)}
               </div>
             ))}
           </div>
           {off > 0 && (
             <p className="mt-4 rounded-xl bg-primary/5 px-4 py-3 text-sm">
-              Customers see <span className="font-bold text-destructive">{off}% off</span>, and it shows in the home
-              page&apos;s &ldquo;On sale&rdquo; section.
+              Customers see <span className="font-bold text-destructive">{off}% off</span>.
             </p>
           )}
         </Section>
 
-        <Section icon={Ruler} title="Sizes" headingId="product-sizes-heading" description="The sizes customers can choose from.">
+        <Section icon={Ruler} title="Sizes" headingId="product-sizes-heading">
           <div role="group" aria-labelledby="product-sizes-heading" aria-describedby={describe("sizes")}>
             <ul className="flex flex-wrap gap-2">
               {SIZE_PRESETS.map((size, index) => {
@@ -776,7 +752,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 id="product-custom-size"
                 className={inputClass}
                 maxLength={30}
-                placeholder="Like 28, 2-3 Y or One Size"
+                placeholder="Like 28 or One Size"
                 value={customSize}
                 aria-invalid={Boolean(sizeError)}
                 aria-describedby={sizeError ? "product-custom-size-error" : undefined}
@@ -797,24 +773,17 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
               </p>
             )}
           </div>
-          <p className={`${hintClass} mt-4`} aria-live="polite">
-            {values.sizes.length > 0 ? `Customers choose from: ${values.sizes.join(", ")}` : "No sizes chosen yet."}
-          </p>
           {errorFor("sizes")}
 
           <div className="mt-6 border-t pt-5">
             {values.trackStock && (
               <>
-                <p className={labelClass}>Pieces in stock, for each size</p>
-                <p id="product-stock-hint" className={hintClass}>
-                  Required for every size. Printed pieces come from the same stock: each size is the blank it&apos;s printed on. A size with
-                  none left shows as sold out.
-                </p>
+                <p className={labelClass}>Stock per size</p>
                 {values.sizes.length === 0 ? (
-                  <p className={`${hintClass} mt-3`}>Choose its sizes first.</p>
+                  <p className={`${hintClass} mt-3`}>Choose sizes first.</p>
                 ) : (
                   <>
-                    <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" aria-describedby={describe("stock", "product-stock-hint")}>
+                    <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4" aria-describedby={describe("stock")}>
                       {values.sizes.map((size, index) => {
                         const typed = values.stock[size] ?? "";
                         const left = Number(typed || 0);
@@ -833,7 +802,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                               value={typed}
                               aria-invalid={Boolean(fieldErrors.stock) && missing}
                               aria-describedby={fieldErrors.stock ? "product-stock-error" : undefined}
-                              aria-label={`Pieces in stock in size ${size}`}
+                              aria-label={`Stock for size ${size}`}
                               onChange={(event) => update({ stock: { ...values.stock, [size]: onlyDigits(event.target.value).slice(0, 5) } }, "stock")}
                             />
                             <p
@@ -843,7 +812,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                             </p>
                             {(stockFrom[size] ?? 0) < 0 && (
                               <p className="mt-0.5 text-xs text-destructive">
-                                {-stockFrom[size]} more sold than were left
+                                Oversold by {-stockFrom[size]}
                               </p>
                             )}
                           </li>
@@ -851,8 +820,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                       })}
                     </ul>
                     <p className={hintClass} aria-live="polite">
-                      {values.sizes.reduce((total, size) => total + Number(values.stock[size] || 0), 0).toLocaleString("en-IN")} pieces in
-                      all. Orders placed while this page is open are counted too: saving changes each size by what you change here.
+                      {values.sizes.reduce((total, size) => total + Number(values.stock[size] || 0), 0).toLocaleString("en-IN")} pieces in total.
                     </p>
                   </>
                 )}
@@ -872,9 +840,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                   No stock count needed
                 </label>
                 <p id="product-trackStock-hint" className={`${hintClass} mt-1`}>
-                  {values.trackStock
-                    ? "Tick it for pieces you can always supply, like ones made to order. Orders take from the stock when they're placed (or paid for online), and cancelled orders give it back."
-                    : "Every size can always be bought, plain or printed. Untick it to enter the pieces you have of each size."}
+                  {values.trackStock ? "For pieces you can always supply." : "Every size can always be bought."}
                 </p>
               </div>
             </div>
@@ -882,12 +848,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           </div>
         </Section>
 
-        <Section
-          icon={TableProperties}
-          title="Size chart"
-          headingId="product-size-chart-heading"
-          description="Measurements for each size, shown next to the sizes on its page."
-        >
+        <Section icon={TableProperties} title="Size chart" headingId="product-size-chart-heading">
           <SizeChartEditor
             sizes={values.sizes}
             draft={values.sizeChart}
@@ -900,12 +861,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           />
         </Section>
 
-        <Section
-          icon={Images}
-          title="Photos"
-          headingId="product-photos"
-          description="The first photo is the one lists and the cart show."
-        >
+        <Section icon={Images} title="Photos" headingId="product-photos">
           {canUpload ? (
             <div
               onDragOver={(event) => {
@@ -942,7 +898,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 Choose photos
               </button>
               <p id="product-upload-hint" className={hintClass}>
-                JPEG, PNG, WebP or AVIF, up to {MAX_PHOTO_MB} MB each. Up to {MAX_PHOTOS} photos.
+                JPEG, PNG, WebP or AVIF, up to {MAX_PHOTO_MB} MB each. Max {MAX_PHOTOS}.
               </p>
               <input
                 ref={fileInput}
@@ -960,13 +916,12 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
             </div>
           ) : (
             <p className="rounded-xl bg-primary/5 px-4 py-3 text-sm">
-              Photo uploads aren&apos;t set up yet: add the R2 settings to .env.local. Until then, products can be saved
-              without photos.
+              Photo uploads aren&apos;t set up: add the R2 settings to .env.local.
             </p>
           )}
           {uploading.length > 0 && (
             <p role="status" className={`${hintClass} mt-3`}>
-              Uploading {uploading.length === 1 ? "1 photo" : `${uploading.length} photos`}… You can keep editing.
+              Uploading {uploading.length === 1 ? "1 photo" : `${uploading.length} photos`}…
             </p>
           )}
           {photoError && (
@@ -977,9 +932,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           {errorFor("images")}
 
           {values.images.length === 0 && uploading.length === 0 ? (
-            <p className={`${hintClass} mt-4`}>No photos yet. Products without one show a drawn shirt.</p>
+            <p className={`${hintClass} mt-4`}>No photos yet.</p>
           ) : (
-            <ul aria-label="Photos, main photo first" className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+            <ul aria-label="Photos" className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
               {values.images.map((url, index) => {
                 const problem = photoProblem(url);
                 // Saved as the photo's key in the bucket; shown from this environment's address
@@ -989,7 +944,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                     <div className="relative aspect-3/4 overflow-hidden rounded-xl bg-primary/10">
                       {problem || !src || brokenPhotos.has(url) ? (
                         <p className="absolute inset-0 flex items-center p-3 text-center text-xs text-destructive">
-                          {problem ?? "This photo couldn't be loaded. Remove it and upload it again."}
+                          {problem ?? "Couldn't load. Remove it and upload again."}
                         </p>
                       ) : (
                         <Image
@@ -1051,7 +1006,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           )}
         </Section>
 
-        <Section icon={FileText} title="Description & care" headingId="product-about" description="What customers read about it.">
+        <Section icon={FileText} title="Description & care" headingId="product-about">
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className={labelClass} htmlFor="product-description">
@@ -1060,25 +1015,23 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
               <DescriptionEditor
                 id="product-description"
                 maxLength={TEXT_LIMITS.description}
-                placeholder={"What it is, how it's made and how it fits.\n\n## Fabric & feel\n- Soft, breathable cotton\n- **Hand block printed**"}
+                placeholder="What it is, how it's made and how it fits."
                 value={values.description}
                 invalid={Boolean(fieldErrors.description)}
                 describedBy={describe("description", "product-description-hint")}
                 onChange={(description) => update({ description }, "description")}
               />
               <p id="product-description-hint" className={hintClass}>
-                Select words and use the buttons, or type **bold**, _italic_, ## before a subheading, and - or 1. to start a
-                list. {values.description.length.toLocaleString("en-IN")} of {TEXT_LIMITS.description.toLocaleString("en-IN")}{" "}
-                characters.
+                {values.description.length.toLocaleString("en-IN")} / {TEXT_LIMITS.description.toLocaleString("en-IN")} characters
               </p>
               {errorFor("description")}
             </div>
             {(
               [
-                ["care", "Care instructions", "Like Machine wash cold, dry in shade", true, null],
-                ["countryOfOrigin", "Country of origin", "", false, "Indian law asks online shops to show where products are made."],
+                ["care", "Care instructions", "Like Machine wash cold", true],
+                ["countryOfOrigin", "Country of origin", "", false],
               ] as const
-            ).map(([field, label, placeholder, optional, hint]) => (
+            ).map(([field, label, placeholder, optional]) => (
               <div key={field}>
                 <label className={labelClass} htmlFor={`product-${field}`}>
                   {label}
@@ -1091,14 +1044,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                   placeholder={placeholder || undefined}
                   value={values[field]}
                   aria-invalid={Boolean(fieldErrors[field])}
-                  aria-describedby={describe(field, hint ? `product-${field}-hint` : undefined)}
+                  aria-describedby={describe(field)}
                   onChange={(event) => update({ [field]: event.target.value }, field)}
                 />
-                {hint && (
-                  <p id={`product-${field}-hint`} className={hintClass}>
-                    {hint}
-                  </p>
-                )}
                 {errorFor(field)}
               </div>
             ))}
@@ -1108,7 +1056,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
           icon={ClipboardList}
           title="Specifications"
           headingId="product-specs-heading"
-          description="Shown as a table on the product page, with the colour from Details. Leave out any that don't apply."
+          description="All optional."
         >
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             {SPEC_FIELDS.map((field) => {
@@ -1155,19 +1103,14 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 onChange={(event) => update({ packOf: onlyDigits(event.target.value).slice(0, String(MAX_PACK_OF).length) }, "packOf")}
               />
               <p id="product-packOf-hint" className={hintClass}>
-                How many pieces come together, like 3 for a pack of 3.
+                Like 3 for a pack of 3.
               </p>
               {errorFor("packOf")}
             </div>
           </div>
         </Section>
 
-        <Section
-          icon={RotateCcw}
-          title="Returns"
-          headingId="product-returns-heading"
-          description="Shown beside the price on the product page, with delivery and payment."
-        >
+        <Section icon={RotateCcw} title="Returns" headingId="product-returns-heading">
           <fieldset aria-describedby={describe("returnPolicy")}>
             <legend className="sr-only">Can it be returned?</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1185,10 +1128,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                     onChange={() => update({ returnPolicy: choice.value }, "returnPolicy")}
                     className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-none"
                   />
-                  <span>
-                    <span className="block font-bold">{choice.label}</span>
-                    <span className="mt-0.5 block text-sm text-muted-foreground">{choice.hint}</span>
-                  </span>
+                  <span className="font-bold">{choice.label}</span>
                 </label>
               ))}
             </div>
@@ -1216,7 +1156,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                   </span>
                 </div>
                 <p id="product-returnDays-hint" className={hintClass}>
-                  Counted from the day it&apos;s delivered. At most {MAX_RETURN_DAYS}.
+                  From delivery. Max {MAX_RETURN_DAYS}.
                 </p>
                 {errorFor("returnDays")}
               </div>
@@ -1229,15 +1169,12 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 id="product-returnNote"
                 className={inputClass}
                 maxLength={TEXT_LIMITS.returnNote}
-                placeholder={values.returnPolicy === "none" ? "Like Made to order, just for you" : "Like Unworn and unwashed, with its tags on"}
+                placeholder={values.returnPolicy === "none" ? "Like Made to order" : "Like Unworn, with tags on"}
                 value={values.returnNote}
                 aria-invalid={Boolean(fieldErrors.returnNote)}
-                aria-describedby={describe("returnNote", "product-returnNote-hint")}
+                aria-describedby={describe("returnNote")}
                 onChange={(event) => update({ returnNote: event.target.value }, "returnNote")}
               />
-              <p id="product-returnNote-hint" className={hintClass}>
-                Shown under the policy in the product&apos;s details.
-              </p>
               {errorFor("returnNote")}
             </div>
           </div>
@@ -1248,43 +1185,32 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                 Customers see <span className="font-bold">{returnPreview.title}</span>: {returnPreview.text}
               </>
             ) : values.returnPolicy === "" ? (
-              "Choose how it can be returned. Products without a policy show no returns card."
+              "Choose a return policy."
             ) : (
-              "Enter the number of days to see what customers are shown."
+              "Enter the number of days."
             )}
           </p>
         </Section>
 
-        <Section
-          icon={Palette}
-          title="Custom print"
-          headingId="product-custom-heading"
-          description="Let customers upload their own design to print on it."
-        >
+        <Section icon={Palette} title="Custom print" headingId="product-custom-heading">
           <div className="flex items-start gap-3">
             <input
               id="product-customisation"
               type="checkbox"
               className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
               checked={custom.enabled}
-              aria-describedby={describe("customisation", "product-customisation-hint")}
+              aria-describedby={describe("customisation")}
               onChange={(event) => updateCustom({ enabled: event.target.checked })}
             />
-            <div>
-              <label htmlFor="product-customisation" className="cursor-pointer font-bold">
-                Customers can print their own design
-              </label>
-              <p id="product-customisation-hint" className={`${hintClass} mt-1`}>
-                They choose where it goes, upload an image on the product page, and pay the printing price on top. Signing in is
-                needed to upload.
-              </p>
-            </div>
+            <label htmlFor="product-customisation" className="cursor-pointer font-bold">
+              Customers can print their own design
+            </label>
           </div>
 
           {custom.enabled ? (
             <>
               <fieldset className="mt-6">
-                <legend className={labelClass}>Where it can be printed, and what each place adds</legend>
+                <legend className={labelClass}>Print places and prices</legend>
                 <ul className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {PRINT_AREAS.map((area) => {
                     const option = custom.areas[area];
@@ -1324,7 +1250,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                                 value={option.price}
                                 aria-invalid={Boolean(fieldErrors.customisation) && option.price === ""}
                                 aria-describedby={fieldErrors.customisation ? "product-customisation-error" : undefined}
-                                aria-label={`What printing on the ${info.label.toLowerCase()} adds, in rupees`}
+                                aria-label={`${info.label} price, in rupees`}
                                 onChange={(event) => updateArea(area, { price: onlyDigits(event.target.value).slice(0, 4) })}
                               />
                             </div>
@@ -1336,8 +1262,7 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                   })}
                 </ul>
                 <p className={hintClass}>
-                  Enter ₹0 where printing is free, up to {formatRupees(MAX_PRINT_PRICE)} a place. Customers pay for each place they
-                  print on.
+                  ₹0 for free. Max {formatRupees(MAX_PRINT_PRICE)} a place.
                 </p>
               </fieldset>
 
@@ -1353,16 +1278,8 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
               <div className="mt-6 space-y-4">
                 {(
                   [
-                    [
-                      "required",
-                      "Only sold with a design",
-                      "Customers can't buy it plain, like a blank made for printing. Leave it off to sell it both ways.",
-                    ],
-                    [
-                      "noReturns",
-                      "Printed pieces can't be returned or replaced",
-                      "Their orders say No returns, whatever Returns above says. Plain pieces keep that policy.",
-                    ],
+                    ["required", "Only sold with a design", null],
+                    ["noReturns", "Printed pieces can't be returned or replaced", "Plain pieces keep the policy above."],
                   ] as const
                 ).map(([key, label, hint]) => (
                   <div key={key} className="flex items-start gap-3">
@@ -1371,16 +1288,18 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                       type="checkbox"
                       className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
                       checked={custom[key]}
-                      aria-describedby={`product-custom-${key}-hint`}
+                      aria-describedby={hint ? `product-custom-${key}-hint` : undefined}
                       onChange={(event) => updateCustom({ [key]: event.target.checked })}
                     />
                     <div>
                       <label htmlFor={`product-custom-${key}`} className="cursor-pointer font-bold">
                         {label}
                       </label>
-                      <p id={`product-custom-${key}-hint`} className={`${hintClass} mt-1`}>
-                        {hint}
-                      </p>
+                      {hint && (
+                        <p id={`product-custom-${key}-hint`} className={`${hintClass} mt-1`}>
+                          {hint}
+                        </p>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1396,22 +1315,14 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
                   maxLength={PRINT_NOTE_MAX}
                   placeholder="Like A PNG with a clear background prints best"
                   value={custom.note}
-                  aria-describedby="product-custom-note-hint"
                   onChange={(event) => updateCustom({ note: event.target.value })}
                 />
-                <p id="product-custom-note-hint" className={hintClass}>
-                  Shown beside the upload on the product page.
-                </p>
               </div>
-
-              <p className="mt-4 rounded-xl bg-primary/5 px-4 py-3 text-sm" aria-live="polite">
-                {printPreview}
-              </p>
             </>
           ) : (
             PRINT_AREAS.some((area) => custom.areas[area].on) && (
               <p className="mt-4 rounded-xl bg-primary/5 px-4 py-3 text-sm">
-                Turned off: customers can&apos;t add a design. The places and prices stay saved for when it&apos;s turned on again.
+                Places and prices stay saved while it&apos;s off.
               </p>
             )
           )}
@@ -1428,17 +1339,11 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
               type="checkbox"
               className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
               checked={values.visible}
-              aria-describedby="product-visible-hint"
               onChange={(event) => update({ visible: event.target.checked }, "visible")}
             />
-            <div>
-              <label htmlFor="product-visible" className="cursor-pointer font-bold">
-                Show in the shop
-              </label>
-              <p id="product-visible-hint" className={`${hintClass} mt-1`}>
-                Hidden products stay saved, but don&apos;t show on the site and can&apos;t be added to carts.
-              </p>
-            </div>
+            <label htmlFor="product-visible" className="cursor-pointer font-bold">
+              Show in the shop
+            </label>
           </div>
           {errorFor("visible")}
 
@@ -1462,9 +1367,9 @@ function ProductFields({ product, categories, canUpload, onAdded }: {
               </p>
             )}
             {uploading.length > 0 ? (
-              <p className={`${hintClass} mt-3`}>You can save once the photos finish uploading.</p>
+              <p className={`${hintClass} mt-3`}>Save once uploads finish.</p>
             ) : (
-              !isNew && changed && !busy && <p className={`${hintClass} mt-3`}>You have changes that aren&apos;t saved.</p>
+              !isNew && changed && !busy && <p className={`${hintClass} mt-3`}>Unsaved changes.</p>
             )}
           </div>
         </Section>

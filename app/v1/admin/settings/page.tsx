@@ -27,10 +27,7 @@ async function Settings() {
 export default function SettingsPage() {
   return (
     <>
-      <PageHeading
-        title="Settings"
-        description="The shop's own details. The policy pages and Contact us show what's filled in and leave out the rest."
-      />
+      <PageHeading title="Settings" />
       <div className="mt-8">
         <Suspense
           fallback={

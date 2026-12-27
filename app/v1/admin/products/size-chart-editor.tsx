@@ -89,13 +89,9 @@ const choiceClass =
 const cardClass =
   "flex h-full w-full cursor-pointer flex-col items-start rounded-xl border border-primary/40 p-3.5 text-left hover:border-primary hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-const MEASURED_ON_CHOICES: { value: MeasuredOn; label: string; hint: string }[] = [
-  { value: "body", label: "Body measurements", hint: "The wearer's body, for customers to compare with their own." },
-  {
-    value: "garment",
-    label: "Garment measurements",
-    hint: "The clothing itself, laid flat. Chest, waist and hip all the way round: twice the width laid flat.",
-  },
+const MEASURED_ON_CHOICES: { value: MeasuredOn; label: string; hint?: string }[] = [
+  { value: "body", label: "Body measurements" },
+  { value: "garment", label: "Garment measurements", hint: "Chest, waist, hip: twice the flat width." },
 ];
 
 // Presets keep their usual order: sizing systems, then measurements, then any typed in
@@ -127,8 +123,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
   if (!draft) {
     return (
       <div>
-        <p className={hintClass}>Start from a standard chart and change what differs, or make your own.</p>
-        <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {SIZE_CHART_TEMPLATES.map((option, index) => (
             <li key={option.id}>
               <button
@@ -163,7 +158,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
                 <PencilRuler className="size-4" aria-hidden="true" />
                 Make your own
               </span>
-              <span className="text-sm text-muted-foreground">Custom sizes, or your own clothing&apos;s measurements</span>
+              <span className="text-sm text-muted-foreground">Your own sizes and measurements</span>
             </button>
           </li>
         </ul>
@@ -192,7 +187,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
       });
       return;
     }
-    if (full) return setNameError(`Give the chart at most ${MAX_MEASUREMENTS} columns`);
+    if (full) return setNameError(`At most ${MAX_MEASUREMENTS} columns`);
     const measurements = [...chart.measurements, name];
     const order = measurements.map((_, i) => i).sort((a, b) => columnOrder(measurements[a]) - columnOrder(measurements[b]) || a - b);
     set({
@@ -207,7 +202,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
 
   function addCustomColumn() {
     const name = customName.trim().replace(/\s+/g, " ");
-    if (!name) return setNameError("Type a measurement first, like Thigh");
+    if (!name) return setNameError("Type a measurement first");
     if (name.length > MEASUREMENT_NAME_MAX) return setNameError(`Keep it to ${MEASUREMENT_NAME_MAX} characters`);
     if (has(name)) return setNameError("That's already in the chart");
     toggleColumn(name, "length");
@@ -267,14 +262,13 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
           <p id="size-chart-from" tabIndex={-1} className="flex gap-2 focus:outline-none">
             <Info className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />
             <span>
-              Filled in from the standard <strong>{template.name}</strong> chart. These are typical body measurements: check
-              them against your own clothing and change any that differ.
+              From the standard <strong>{template.name}</strong> chart. Check the numbers.
             </span>
           </p>
           {missingSizes.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 pl-6">
               <p>
-                It also covers sizes this product doesn&apos;t have yet: {missingSizes.join(", ")}.
+                Sizes not on this product: {missingSizes.join(", ")}.
               </p>
               <button
                 type="button"
@@ -301,7 +295,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
                 <button
                   type="button"
                   onClick={() => toggleColumn(name, "length")}
-                  aria-label={`Remove ${name} from the chart`}
+                  aria-label={`Remove ${name}`}
                   className={`${chipClass} flex items-center gap-1.5 border-primary bg-primary text-primary-foreground`}
                 >
                   {name}
@@ -320,7 +314,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
               id="size-chart-custom"
               className={inputClass}
               maxLength={MEASUREMENT_NAME_MAX}
-              placeholder="Like Thigh or Bottom hem"
+              placeholder="Like Thigh"
               value={customName}
               aria-invalid={Boolean(nameError)}
               aria-describedby={nameError ? "size-chart-custom-error" : undefined}
@@ -347,13 +341,13 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
         </div>
         <div>
           <p className={labelClass} id="size-chart-systems-label">
-            The size in other systems <span className="font-normal text-muted-foreground">(optional)</span>
+            Other size systems <span className="font-normal text-muted-foreground">(optional)</span>
           </p>
           <ul role="group" aria-labelledby="size-chart-systems-label" aria-describedby="size-chart-systems-hint" className="mt-2 flex flex-wrap gap-2">
             {SIZE_SYSTEM_PRESETS.map((name) => chip(name, "system"))}
           </ul>
           <p id="size-chart-systems-hint" className={hintClass}>
-            Like UK 8 or EU 42, shown as you type them, for customers who know their size elsewhere.
+            Like UK 8 or EU 42.
           </p>
         </div>
       </div>
@@ -388,14 +382,16 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
                   value={choice.value}
                   checked={chart.measuredOn === choice.value}
                   onChange={() => set({ measuredOn: choice.value })}
-                  aria-describedby={`size-chart-${choice.value}-hint`}
+                  aria-describedby={choice.hint ? `size-chart-${choice.value}-hint` : undefined}
                   className="mt-1 size-4 shrink-0 accent-primary"
                 />
                 <span>
                   <span className="block font-bold">{choice.label}</span>
-                  <span id={`size-chart-${choice.value}-hint`} className="block text-sm text-muted-foreground">
-                    {choice.hint}
-                  </span>
+                  {choice.hint && (
+                    <span id={`size-chart-${choice.value}-hint`} className="block text-sm text-muted-foreground">
+                      {choice.hint}
+                    </span>
+                  )}
                 </span>
               </label>
             ))}
@@ -405,9 +401,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
 
       {chart.measurements.length === 0 || sizes.length === 0 ? (
         <p className={hintClass}>
-          {sizes.length === 0
-            ? "Choose the product's sizes above, and a row for each shows here."
-            : "Choose what's measured, and a table for the numbers shows here."}
+          {sizes.length === 0 ? "Choose sizes above." : "Choose what's measured."}
         </p>
       ) : (
         <div>
@@ -466,9 +460,7 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
             </p>
           ) : (
             <p className={hintClass}>
-              Lengths in {unit.long}: {VALUE_HINT}. Leave a box empty when it doesn&apos;t apply. You can paste a block of
-              numbers from a spreadsheet into the first box. Customers can switch to{" "}
-              {chart.unit === "in" ? "centimetres" : "inches"}.
+              Enter {VALUE_HINT}. You can paste from a spreadsheet.
             </p>
           )}
         </div>
@@ -483,13 +475,13 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
           rows={3}
           className={`${inputClass} h-auto py-3 leading-relaxed`}
           maxLength={SIZE_CHART_NOTE_MAX}
-          placeholder={"The model is 6 ft tall and wears size M.\nA relaxed fit: for a closer fit, choose a size down."}
+          placeholder={"The model is 6 ft and wears M.\nRelaxed fit."}
           value={chart.note}
           aria-describedby="size-chart-note-hint"
           onChange={(event) => set({ note: event.target.value })}
         />
         <p id="size-chart-note-hint" className={hintClass}>
-          A note per line, shown under the chart: how it fits, the model&apos;s size, or anything about custom sizes.
+          One note per line.
         </p>
       </div>
 
@@ -509,9 +501,8 @@ export default function SizeChartEditor({ sizes, draft, onChange, onAddSizes, er
           }}
           className={`${textButtonClass} text-destructive`}
         >
-          Remove the size chart
+          Remove size chart
         </button>
-        <p className={hintClass}>To start again from another standard chart, remove this one first.</p>
       </div>
     </div>
   );

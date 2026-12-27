@@ -36,10 +36,10 @@ function moveBackEffects(from: OrderStep, to: OrderStep) {
   const toIndex = ORDER_STEPS.indexOf(to);
   const cleared = ORDER_STEPS.slice(toIndex + 1, fromIndex + 1).map((step) => ORDER_STATUS_NAMES[step]);
   return [
-    `The ${cleared.length === 1 ? "date" : "dates"} for ${listOf(cleared)} ${cleared.length === 1 ? "is" : "are"} cleared.`,
-    from === "delivered" ? "The customer can't ask for a return or replacement until it's delivered again." : null,
-    fromIndex >= ORDER_STEPS.indexOf("shipped") && toIndex < ORDER_STEPS.indexOf("shipped") ? "The customer can cancel it again, for free." : null,
-    to === "placed" ? "The customer can change the delivery address again." : null,
+    `Clears the ${cleared.length === 1 ? "date" : "dates"} for ${listOf(cleared)}.`,
+    from === "delivered" ? "No returns or replacements until delivered again." : null,
+    fromIndex >= ORDER_STEPS.indexOf("shipped") && toIndex < ORDER_STEPS.indexOf("shipped") ? "Customer can cancel again for free." : null,
+    to === "placed" ? "Customer can change the address again." : null,
   ].filter((effect): effect is string => effect !== null);
 }
 
@@ -49,7 +49,7 @@ type CourierErrors = Partial<Record<keyof Shipment, string>>;
 const COURIER_FIELDS: { key: keyof Shipment; label: string; placeholder: string; inputMode?: "url" }[] = [
   { key: "courier", label: "Courier", placeholder: "Delhivery" },
   { key: "trackingNumber", label: "Tracking number", placeholder: "AWB 1234567890" },
-  { key: "trackingUrl", label: "Tracking link", placeholder: "https://www.delhivery.com/track/package/1234567890", inputMode: "url" },
+  { key: "trackingUrl", label: "Tracking link", placeholder: "https://…", inputMode: "url" },
 ];
 
 const courierDraft = (shipment: Shipment | null): CourierDraft => ({
@@ -172,7 +172,6 @@ export function StatusControl({ number, status, shipment }: { number: string; st
           <Select
             id={`${id}-to`}
             value={to}
-            aria-describedby={`${id}-hint`}
             onChange={(event) => {
               setTo(event.target.value as OrderStep);
               setError(null);
@@ -190,14 +189,10 @@ export function StatusControl({ number, status, shipment }: { number: string; st
           {working ? "Saving…" : goingBack ? "Move back…" : "Save status"}
         </button>
       </div>
-      <p id={`${id}-hint`} className={hintClass}>
-        Steps passed on the way get today&apos;s date. Moving back asks first, then clears the later steps. Once packed, the
-        customer can&apos;t change the address; once delivered, they can ask for a return.
-      </p>
       {shipping && (
         <fieldset className="mt-4 rounded-xl border border-primary/30 p-4">
           <legend className="px-1 text-sm font-bold">Courier details</legend>
-          <p className={`${hintClass} mt-0 mb-3`}>Optional. The customer sees them on their order&apos;s page and in the email.</p>
+          <p className={`${hintClass} mt-0 mb-3`}>Optional.</p>
           <CourierFields
             idPrefix={`${id}-courier`}
             draft={courier}
@@ -210,9 +205,7 @@ export function StatusControl({ number, status, shipment }: { number: string; st
         </fieldset>
       )}
       {emailed && (
-        <p className="mt-3 text-sm font-bold text-brand">
-          Saving emails the customer that it&apos;s {ORDER_STATUS_NAMES[to].toLowerCase()}.
-        </p>
+        <p className="mt-3 text-sm font-bold text-brand">The customer gets an email.</p>
       )}
       {error && !confirming && (
         <p role="alert" className="mt-2 text-sm text-destructive">
@@ -221,7 +214,6 @@ export function StatusControl({ number, status, shipment }: { number: string; st
       )}
       {confirming && (
         <MoveBackDialog
-          number={number}
           from={status}
           to={to}
           working={working}
@@ -238,8 +230,7 @@ export function StatusControl({ number, status, shipment }: { number: string; st
 }
 
 // Asks before an order goes back to an earlier step, saying what that undoes
-function MoveBackDialog({ number, from, to, working, error, onConfirm, onClose }: {
-  number: string;
+function MoveBackDialog({ from, to, working, error, onConfirm, onClose }: {
   from: OrderStep;
   to: OrderStep;
   working: boolean;
@@ -284,10 +275,6 @@ function MoveBackDialog({ number, from, to, working, error, onConfirm, onClose }
         </button>
       </div>
       <div id={`${id}-text`} className="space-y-3 px-5 py-5 sm:px-6">
-        <p>
-          Order {number} is at <span className="font-bold">{ORDER_STATUS_NAMES[from]}</span> now. Moving it back to{" "}
-          <span className="font-bold">{ORDER_STATUS_NAMES[to]}</span>:
-        </p>
         <ul className="list-disc space-y-1 pl-5 text-foreground/80">
           {moveBackEffects(from, to).map((effect) => (
             <li key={effect}>{effect}</li>
@@ -391,14 +378,11 @@ function CancelDialog({ number, status, paymentMethod, total, onClose }: {
         </div>
         <div className="space-y-4 px-5 py-5 sm:px-6">
           <p className="text-foreground/80">
-            {paymentMethod === "online"
-              ? `No charge to the customer. The full ${formatRupees(total)} is marked as a refund due, for you to pay back and then mark refunded.`
-              : "No charge to the customer. Nothing was paid, so there's nothing to refund."}{" "}
-            This can&apos;t be undone.
+            {paymentMethod === "online" ? `${formatRupees(total)} becomes a refund due. ` : ""}This can&apos;t be undone.
           </p>
           <div>
             <label className={labelClass} htmlFor={`${id}-reason`}>
-              Reason <span className="font-normal text-muted-foreground">(optional, the customer sees it)</span>
+              Reason <span className="font-normal text-muted-foreground">(optional, shown to the customer)</span>
             </label>
             <textarea
               id={`${id}-reason`}
@@ -540,7 +524,7 @@ export function ShipmentEditor({ number, status, shipment }: { number: string; s
         {shipment ? (
           <ShipmentDetails shipment={shipment} delivered={status === "delivered"} className="mt-3" />
         ) : (
-          <p className={hintClass}>None yet. Add the courier and tracking number once you have them.</p>
+          <p className={hintClass}>None yet.</p>
         )}
       </div>
     );

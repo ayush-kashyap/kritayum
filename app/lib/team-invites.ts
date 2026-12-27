@@ -107,8 +107,7 @@ export type IssuedInvite = { id: string; email: string; role: GrantableRole; cod
 // checked the actor may give it. A problem as a Response when they have an invitation waiting already.
 export async function createInvite(actor: Staff, { email, role, from }: { email: string; role: GrantableRole; from: GrantableRole | null }) {
   await requireDatabase();
-  const alreadyInvited = () =>
-    errorResponse(409, `${email} has an invitation waiting already. Email it again or call it off under Invitations.`, "already-invited");
+  const alreadyInvited = () => errorResponse(409, `${email} has an invitation waiting already.`, "already-invited");
   if (await StaffInviteModel.exists({ email })) return alreadyInvited();
   const token = freshToken();
   const code = freshCode();
@@ -163,11 +162,7 @@ export async function newInviteCode(actor: Staff, id: string) {
   const invite = await findInvite(id);
   if (!invite) return inviteGoneResponse();
   if (invite.invitedBy !== actor.email) {
-    return errorResponse(
-      403,
-      `Only ${invite.invitedBy}, who sent this invitation, can see its codes. Call it off and invite them yourself instead.`,
-      "not-yours",
-    );
+    return errorResponse(403, `Only ${invite.invitedBy}, who sent this invitation, can see its codes.`, "not-yours");
   }
   if (!isGrantableRole(invite.role) || !rolesGivenBy(actor.role).includes(invite.role)) {
     return errorResponse(
@@ -176,8 +171,7 @@ export async function newInviteCode(actor: Staff, id: string) {
       "not-allowed",
     );
   }
-  if (invite.tokenExpiresAt <= new Date())
-    return errorResponse(409, "The invitation's link has stopped working. Email it again first.", "link-expired");
+  if (invite.tokenExpiresAt <= new Date()) return errorResponse(409, "The link has expired, so email it again first.", "link-expired");
   const limited = await takeChange(actor);
   if (limited) return limited;
   const code = freshCode();
@@ -201,9 +195,7 @@ export async function resendInvite(actor: Staff, id: string) {
   ).lean();
   if (!saved) return inviteGoneResponse();
   const emailed = await emailInvite(saved, token.token);
-  return emailed
-    ? Response.json({ emailed: true })
-    : errorResponse(502, "The email couldn't be sent just now. Try again in a few minutes.", "email-failed");
+  return emailed ? Response.json({ emailed: true }) : errorResponse(502, "Couldn't send the email; try again in a few minutes.", "email-failed");
 }
 
 // Calls off an invitation
@@ -307,15 +299,15 @@ export async function acceptInvite(user: { _id: unknown; email: string }, token:
   const now = new Date();
   const invite = await StaffInviteModel.findOne({ tokenHash: sha256(token) }).lean();
   if (!invite || invite.tokenExpiresAt <= now || !isGrantableRole(invite.role)) {
-    return errorResponse(404, "This invitation isn't valid any more. Ask whoever invited you to send a new one.", "not-found");
+    return errorResponse(404, "This invitation isn't valid any more, so ask for a new one.", "not-found");
   }
   const inviter = personText(invite.invitedByName, invite.invitedBy);
   if (invite.email !== user.email) {
-    return errorResponse(403, `This invitation is for ${invite.email}. Sign in with that address to accept it.`, "wrong-account");
+    return errorResponse(403, `Sign in as ${invite.email} to accept this invitation.`, "wrong-account");
   }
   const codeHash = invite.codeHash;
   if (!codeHash || !invite.codeExpiresAt || invite.codeExpiresAt <= now || (invite.codeTries ?? 0) >= MAX_CODE_TRIES) {
-    return errorResponse(409, `This code doesn't work any more. Ask ${inviter} for a new one.`, "code-expired");
+    return errorResponse(409, `This code doesn't work any more, so ask ${inviter} for a new one.`, "code-expired");
   }
   if (!CODE_SHAPE.test(code) || sha256(code) !== codeHash) {
     const counted = await StaffInviteModel.findOneAndUpdate(
@@ -327,7 +319,7 @@ export async function acceptInvite(user: { _id: unknown; email: string }, token:
     // Too many wrong tries: the code is done with, so it can't be guessed
     if (tries >= MAX_CODE_TRIES) {
       await StaffInviteModel.updateOne({ _id: invite._id, codeHash }, { $unset: { codeHash: "", codeExpiresAt: "" } });
-      return errorResponse(400, `That code isn't right, and it can't be used any more. Ask ${inviter} for a new one.`, "code-locked");
+      return errorResponse(400, `Too many wrong tries, so ask ${inviter} for a new code.`, "code-locked");
     }
     const left = MAX_CODE_TRIES - tries;
     return Response.json(
@@ -364,9 +356,9 @@ export async function acceptInvite(user: { _id: unknown; email: string }, token:
     });
     return "done" as const;
   });
-  if (outcome === "used") return errorResponse(409, `This code doesn't work any more. Ask ${inviter} for a new one.`, "code-expired");
+  if (outcome === "used") return errorResponse(409, `This code doesn't work any more, so ask ${inviter} for a new one.`, "code-expired");
   if (outcome === "changed") {
-    return errorResponse(409, "Your place on the team changed since this was sent, so it no longer applies. Ask for a new invitation.", "changed");
+    return errorResponse(409, "Your place on the team changed since this was sent, so ask for a new invitation.", "changed");
   }
   return Response.json({ accepted: true, role, roleLabel: ROLES[role].label });
 }

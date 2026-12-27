@@ -149,7 +149,7 @@ export default function DescriptionEditor({ id, value, onChange, maxLength, plac
           {value.trim() ? (
             <FormattedDescription text={value} className="mt-2" />
           ) : (
-            <p className="mt-2 text-sm text-muted-foreground">How customers see it shows here as you type.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Nothing yet.</p>
           )}
         </section>
       </div>

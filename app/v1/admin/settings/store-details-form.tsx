@@ -104,7 +104,7 @@ export default function StoreDetailsForm({
       setSaved(next);
       setValues(next);
       setFieldErrors({});
-      setNotice("Saved. The policy pages show it now.");
+      setNotice("Saved.");
       startTransition(() => router.refresh());
       return;
     }
@@ -122,7 +122,7 @@ export default function StoreDetailsForm({
       </p>
     );
 
-  const textField = (field: (typeof STORE_TEXT_FIELDS)[number], label: string, hint: ReactNode, extra: { placeholder?: string; multiline?: boolean; upper?: boolean } = {}) => (
+  const textField = (field: (typeof STORE_TEXT_FIELDS)[number], label: string, hint: ReactNode | null, extra: { placeholder?: string; multiline?: boolean; upper?: boolean } = {}) => (
     <div>
       <label className={labelClass} htmlFor={`store-${field}`}>
         {label}
@@ -136,7 +136,7 @@ export default function StoreDetailsForm({
           placeholder={extra.placeholder}
           value={values[field]}
           aria-invalid={Boolean(fieldErrors[field])}
-          aria-describedby={describe(field, true)}
+          aria-describedby={describe(field, hint !== null)}
           onChange={(event) => update(field, event.target.value)}
         />
       ) : (
@@ -147,15 +147,17 @@ export default function StoreDetailsForm({
           placeholder={extra.placeholder}
           value={values[field]}
           aria-invalid={Boolean(fieldErrors[field])}
-          aria-describedby={describe(field, true)}
+          aria-describedby={describe(field, hint !== null)}
           autoComplete="off"
           spellCheck={extra.upper ? false : undefined}
           onChange={(event) => update(field, event.target.value)}
         />
       )}
-      <p id={`store-${field}-hint`} className={hintClass}>
-        {hint}
-      </p>
+      {hint !== null && (
+        <p id={`store-${field}-hint`} className={hintClass}>
+          {hint}
+        </p>
+      )}
       {errorFor(field)}
     </div>
   );
@@ -182,31 +184,26 @@ export default function StoreDetailsForm({
   return (
     <form onSubmit={onSubmit} noValidate className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
       <div className="space-y-6">
-        <Section
-          icon={Building2}
-          title="Business details"
-          headingId="store-business-heading"
-          description="Who runs the shop. India's e-commerce rules ask online shops to show these."
-        >
+        <Section icon={Building2} title="Business details" headingId="store-business-heading">
           <div className="space-y-5">
-            {textField("legalName", "Business name", "The registered name, like a company's or a sole proprietor's own.", { placeholder: "Kritayum Clothing Private Limited" })}
-            {textField("address", "Registered address", "One line per line of the address.", { multiline: true, placeholder: "Street\nCity, State PIN code" })}
+            {textField("legalName", "Business name", "The registered name.", { placeholder: "Kritayum Clothing Private Limited" })}
+            {textField("address", "Registered address", null, { multiline: true, placeholder: "Street\nCity, State PIN code" })}
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              {textField("gstin", "GST number (GSTIN)", "Leave it empty if the shop isn't registered.", { placeholder: "27AAPFU0939F1ZV", upper: true })}
-              {textField("phone", "Customer care phone", "Shown with a tap-to-call link.", { placeholder: "+91 98765 43210" })}
+              {textField("gstin", "GST number (GSTIN)", "Leave empty if not registered.", { placeholder: "27AAPFU0939F1ZV", upper: true })}
+              {textField("phone", "Customer care phone", null, { placeholder: "+91 98765 43210" })}
             </div>
             {textField(
               "grievanceOfficer",
               "Grievance officer",
               <>
-                The person who answers complaints. Complaints go to <span className="font-bold">{SUPPORT_EMAIL}</span>.
+                Complaints go to <span className="font-bold">{SUPPORT_EMAIL}</span>.
               </>,
               { placeholder: "Full name" },
             )}
           </div>
         </Section>
 
-        <Section icon={Truck} title="Shipping and refunds" headingId="store-times-heading" description="How long things usually take. Leave a box empty to say nothing about it.">
+        <Section icon={Truck} title="Shipping and refunds" headingId="store-times-heading" description="Leave a box empty to leave it out.">
           <div className="space-y-6">
             <fieldset>
               <legend className={labelClass}>Orders ship within</legend>
@@ -256,7 +253,7 @@ export default function StoreDetailsForm({
           <p role="status" className="mt-3 text-sm font-bold text-brand empty:hidden">
             {notice ?? ""}
           </p>
-          {changed && !busy && <p className={`${hintClass} mt-3`}>You have changes that aren&apos;t saved.</p>}
+          {changed && !busy && <p className={`${hintClass} mt-3`}>Unsaved changes.</p>}
         </section>
 
         <section aria-labelledby="store-pages" className="rounded-2xl border bg-card p-5">

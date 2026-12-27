@@ -21,7 +21,6 @@ import { adminProductCounts, latestAdminProducts } from "@/app/lib/admin-product
 import { formatRupees } from "@/app/lib/cart-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { PAYMENT_METHOD_NAMES } from "@/app/lib/order-rules";
-import { LOW_STOCK } from "@/app/lib/stock";
 import { canUse, type StaffRole } from "@/app/lib/staff-roles";
 import { formatDate, formatDateTime, PriceText, ProductThumb, StatusBadge } from "./admin-ui";
 
@@ -122,7 +121,7 @@ export function Empty({ children }: { children: ReactNode }) {
 export function Unavailable({ what }: { what: string }) {
   return (
     <p role="status" className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">
-      {what} can&apos;t load right now, as we can&apos;t reach the database. Try again in a few minutes.
+      {what} can&apos;t load right now. Try again in a few minutes.
     </p>
   );
 }
@@ -252,7 +251,7 @@ function SalesChart({ days, payments }: { days: SalesDay[]; payments: { cod: num
         )}
         {paid > 0 && (
           <p className="mt-4 text-sm text-muted-foreground">
-            How customers paid, last 30 days: {PAYMENT_METHOD_NAMES.cod} {Math.round((payments.cod / paid) * 100)}% · {PAYMENT_METHOD_NAMES.online}{" "}
+            Payments, last 30 days: {PAYMENT_METHOD_NAMES.cod} {Math.round((payments.cod / paid) * 100)}% · {PAYMENT_METHOD_NAMES.online}{" "}
             {Math.round((payments.online / paid) * 100)}%
           </p>
         )}
@@ -304,12 +303,12 @@ export async function OrdersSection({ role }: { role: StaffRole }) {
   // Product names link to their page only for roles that can open it
   const canOpenProducts = canUse(role, "products");
   const attention = [
-    { label: "To pack", note: "Placed, not packed yet", value: counts.placed, href: "/v1/admin/orders?status=placed" },
-    { label: "To ship", note: "Packed, waiting for the courier", value: counts.packed, href: "/v1/admin/orders?status=packed" },
-    { label: "Shipped", note: "With the courier", value: counts.shipped, href: "/v1/admin/orders?status=shipped" },
-    { label: "Out for delivery", note: "Arriving today", value: counts["out-for-delivery"], href: "/v1/admin/orders?status=out-for-delivery" },
-    { label: "Return requests", note: "Returns or replacements asked for", value: counts.requests, href: "/v1/admin/orders?status=requests" },
-    { label: "Refunds due", note: "Cancelled, paid online, not refunded", value: counts.refunds, href: "/v1/admin/orders?status=refunds" },
+    { label: "To pack", value: counts.placed, href: "/v1/admin/orders?status=placed" },
+    { label: "To ship", value: counts.packed, href: "/v1/admin/orders?status=packed" },
+    { label: "Shipped", value: counts.shipped, href: "/v1/admin/orders?status=shipped" },
+    { label: "Out for delivery", value: counts["out-for-delivery"], href: "/v1/admin/orders?status=out-for-delivery" },
+    { label: "Return requests", value: counts.requests, href: "/v1/admin/orders?status=requests" },
+    { label: "Refunds due", value: counts.refunds, href: "/v1/admin/orders?status=refunds" },
   ];
 
   return (
@@ -331,7 +330,6 @@ export async function OrdersSection({ role }: { role: StaffRole }) {
                 <Link href={item.href} className={`flex items-center gap-3 px-5 py-2.5 ${rowLinkClass}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-bold">{item.label}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{item.note}</span>
                   </span>
                   <span
                     className={`min-w-9 rounded-full px-2.5 py-0.5 text-center text-sm font-bold ${
@@ -350,7 +348,7 @@ export async function OrdersSection({ role }: { role: StaffRole }) {
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card id="latest-orders" title="Latest orders" action={<SeeAll href="/v1/admin/orders">See all</SeeAll>}>
           {latest.length === 0 ? (
-            <Empty>No orders yet. They show here as soon as customers place them.</Empty>
+            <Empty>No orders yet.</Empty>
           ) : (
             <ul className="divide-y">
               {latest.map((order) => (
@@ -375,7 +373,7 @@ export async function OrdersSection({ role }: { role: StaffRole }) {
 
         <Card id="best-sellers" title="Best sellers, last 30 days">
           {bestSellers.length === 0 ? (
-            <Empty>The products that sell most show here once orders come in.</Empty>
+            <Empty>No sales yet.</Empty>
           ) : (
             <ol className="space-y-4 px-5 py-4">
               {bestSellers.map((product, index) => (
@@ -444,9 +442,7 @@ export async function ProductsSection({ role }: { role: StaffRole }) {
           <h3 id="no-products" className="text-lg font-bold text-brand">
             No products yet
           </h3>
-          <p className="mt-2 max-w-prose text-muted-foreground">
-            Until you add your first product, the home page shows sample products so you can see how it looks. They go away as soon as you add one.
-          </p>
+          <p className="mt-2 max-w-prose text-muted-foreground">The home page shows sample products until you add one.</p>
           <Link href="/v1/admin/products/new" className={`${primaryButtonClass} mt-5 inline-flex`}>
             <Plus className="size-5" aria-hidden="true" />
             Add your first product
@@ -456,7 +452,7 @@ export async function ProductsSection({ role }: { role: StaffRole }) {
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card id="stock-alerts" title="Running low">
             {stock.alerts.length === 0 ? (
-              <Empty>Nothing is running low. Sizes with {LOW_STOCK} or fewer pieces left show here.</Empty>
+              <Empty>Nothing is running low.</Empty>
             ) : (
               <ul className="divide-y">
                 {stock.alerts.map((alert) => (
@@ -525,11 +521,11 @@ export async function CouponsSection({ role }: { role: StaffRole }) {
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ul className="grid grid-cols-2 gap-3 sm:gap-4">
           <Tile label="Running now" value={count(totals.running)} href="/v1/admin/coupons?status=active" />
-          <Tile label="Orders with a coupon" value={count(totals.uses)} note={`${formatRupees(totals.discountGiven)} taken off in all`} />
+          <Tile label="Orders with a coupon" value={count(totals.uses)} note={`${formatRupees(totals.discountGiven)} off in total`} />
         </ul>
         <Card id="top-coupons" title="Most used, last 30 days">
           {top.length === 0 ? (
-            <Empty>No coupon has been used in the last 30 days.</Empty>
+            <Empty>No coupons used.</Empty>
           ) : (
             <ul className="divide-y">
               {top.map((coupon) => (
@@ -558,7 +554,7 @@ export async function EmailsSection({ role }: { role: StaffRole }) {
       <SectionHeading id="dash-emails" title="Emails" action={<SeeAll href="/v1/admin/emails/new">Write an email</SeeAll>} />
       <ul className="mt-4 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Tile label="Customers" value={count(audience.customers)} note="With an account" />
-        <Tile label="Get your emails" value={count(audience.customers - audience.unsubscribedCustomers)} note="Not unsubscribed" />
+        <Tile label="Get your emails" value={count(audience.customers - audience.unsubscribedCustomers)} />
         <li className="col-span-2">
           {latest ? (
             <Link

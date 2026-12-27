@@ -76,11 +76,10 @@ export default function CancellationCharge({ charge }: { charge: number }) {
         </p>
       )}
       <p id={`${id}-hint`} className={hintClass}>
-        Taken from the refund when a customer cancels an order paid online after it has shipped. Before that, cancelling is free;
-        cash on delivery orders can&apos;t be cancelled once shipped. 0 makes it free.
+        Kept from the refund on prepaid orders cancelled after shipping.
       </p>
       <p role="status" className="mt-2 text-sm font-bold text-brand empty:hidden">
-        {saved ? "Saved. It applies to cancellations from now on." : ""}
+        {saved ? "Saved." : ""}
       </p>
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">

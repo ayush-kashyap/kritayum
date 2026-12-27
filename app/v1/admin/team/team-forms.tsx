@@ -14,9 +14,7 @@ function noteInvite(data: { invite?: IssuedInvite }) {
   const invite = data.invite;
   if (!invite) return null;
   rememberCode(invite.id, invite.code, invite.codeExpiresAt);
-  return invite.emailed
-    ? `Invitation emailed to ${invite.email}. Their code is under Invitations: give it to them yourself.`
-    : `${invite.email} is invited, but the email couldn't be sent. Email it again under Invitations.`;
+  return invite.emailed ? `Invitation sent to ${invite.email}.` : `Invited ${invite.email}, but the email couldn't be sent.`;
 }
 
 // Invites someone to a role. roles: the ones the signed-in person can give; the server checks again.
@@ -77,7 +75,7 @@ export function AddMember({ roles }: { roles: GrantableRole[] }) {
             </p>
           ) : (
             <p id="member-email-hint" className={hintClass}>
-              The address they sign in with. They&apos;re emailed an invitation, and join once they enter the code you&apos;ll see under Invitations.
+              The address they sign in with.
             </p>
           )}
         </div>

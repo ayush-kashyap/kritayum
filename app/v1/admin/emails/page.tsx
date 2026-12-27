@@ -41,13 +41,12 @@ async function EmailList({ searchParams }: { searchParams: PageProps<"/v1/admin/
     <>
       {!emailSendingReady() && (
         <p className="mb-5 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-destructive">
-          Email sending isn&apos;t set up yet. Add the Brevo SMTP settings (SMTP_HOST, SMTP_USER, SMTP_PASS) and MAIL_FROM to the site&apos;s settings, then restart the site.
+          Email sending isn&apos;t set up. Add SMTP_HOST, SMTP_USER, SMTP_PASS and MAIL_FROM, then restart the site.
         </p>
       )}
       {emails.length === 0 ? (
         <div className="rounded-2xl border border-dashed p-8 text-center">
           <p className="font-bold text-brand">No emails sent yet</p>
-          <p className="mt-1 text-muted-foreground">Emails you send from here are listed with who got them.</p>
           <Link href="/v1/admin/emails/new" className={`${primaryButtonClass} mx-auto mt-5 w-fit`}>
             <Plus className="size-5" aria-hidden="true" />
             Write one
@@ -121,7 +120,6 @@ export default function AdminEmailsPage({ searchParams }: PageProps<"/v1/admin/e
     <>
       <PageHeading
         title="Emails"
-        description="Emails sent to customers from here, newest first, in the shop's email design."
         action={
           <Link href="/v1/admin/emails/new" className={primaryButtonClass}>
             <Plus className="size-5" aria-hidden="true" />

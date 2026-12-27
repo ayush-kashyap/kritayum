@@ -21,7 +21,7 @@ export default function NewProductPage() {
   return (
     <>
       <BackLink href="/v1/admin/products">All products</BackLink>
-      <PageHeading title="Add product" description="It shows in the shop as soon as you add it, unless you hide it." />
+      <PageHeading title="Add product" />
       <div className="mt-8">
         <Suspense
           fallback={

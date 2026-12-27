@@ -190,13 +190,6 @@ function flatten(tree: MenuCategory[], depth = 0): { category: MenuCategory; dep
   return tree.flatMap((category) => [{ category, depth }, ...flatten(category.children, depth + 1)]);
 }
 
-const KIND_HINTS: Record<CouponKind, string> = {
-  percent: "Like 20% off the items, with a cap if you like.",
-  fixed: "Like ₹200 off the items.",
-  "buy-get": "Like buy 1 get 1 free, or buy 2 get 1 at 50% off.",
-  "free-shipping": "Takes the shipping fees off.",
-};
-
 const SCOPE_NAMES: Record<CouponScope, string> = {
   all: "All products",
   categories: "Some categories",
@@ -233,7 +226,7 @@ function ProductPicker({ chosen, invalid, describedBy, onChange }: {
           setError(data.error ?? GENERIC_ERROR);
         }
       } catch {
-        if (!controller.signal.aborted) setError("Couldn't search the products. Check your connection and try again.");
+        if (!controller.signal.aborted) setError("Couldn't search the products.");
       }
     }, 300);
     return () => {
@@ -315,7 +308,7 @@ function ProductPicker({ chosen, invalid, describedBy, onChange }: {
           Chosen ({chosen.length})
         </p>
         {chosen.length === 0 ? (
-          <p className={hintClass}>None yet. Add the products the coupon is for.</p>
+          <p className={hintClass}>None yet.</p>
         ) : (
           <ul className="mt-3 max-h-80 divide-y overflow-y-auto rounded-xl border" aria-labelledby="coupon-products-chosen">
             {chosen.map((product) => (
@@ -412,7 +405,7 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
       const next = valuesFrom(data.coupon, values.products.filter((product) => savedIds.has(product.id)));
       setSaved(next);
       setValues(next);
-      setNotice("Saved. It applies to carts from now on; orders already placed keep the coupon as it was.");
+      setNotice("Saved.");
       setBusy(false);
       // Brings the page's heading and numbers up to date
       router.refresh();
@@ -462,23 +455,25 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
     </div>
   );
 
-  const checkbox = (field: "excludeSaleItems" | "firstOrderOnly" | "active" | "listed", label: string, hint: string) => (
+  const checkbox = (field: "excludeSaleItems" | "firstOrderOnly" | "active" | "listed", label: string, hint?: string) => (
     <div className="flex items-start gap-3">
       <input
         id={`coupon-${field}`}
         type="checkbox"
         className={checkboxClass}
         checked={values[field]}
-        aria-describedby={describe(field, `coupon-${field}-hint`)}
+        aria-describedby={describe(field, hint ? `coupon-${field}-hint` : undefined)}
         onChange={(event) => update({ [field]: event.target.checked }, field)}
       />
       <div>
         <label htmlFor={`coupon-${field}`} className="cursor-pointer font-bold">
           {label}
         </label>
-        <p id={`coupon-${field}-hint`} className={`${hintClass} mt-1`}>
-          {hint}
-        </p>
+        {hint && (
+          <p id={`coupon-${field}-hint`} className={`${hintClass} mt-1`}>
+            {hint}
+          </p>
+        )}
         {errorFor(field)}
       </div>
     </div>
@@ -521,8 +516,7 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                 </button>
               </div>
               <p id="coupon-code-hint" className={hintClass}>
-                What customers type, like KRITAYUMNEW. Letters and digits, {CODE_LENGTH.min} to {CODE_LENGTH.max} long; capitals or not
-                makes no difference.
+                Letters and digits, {CODE_LENGTH.min} to {CODE_LENGTH.max} long.
               </p>
               {errorFor("code")}
             </div>
@@ -540,14 +534,14 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                 onChange={(event) => update({ description: event.target.value }, "description")}
               />
               <p id="coupon-description-hint" className={hintClass}>
-                Shown to customers under the code, like &ldquo;Welcome offer for new customers&rdquo;.
+                Shown to customers.
               </p>
               {errorFor("description")}
             </div>
           </div>
         </Section>
 
-        <Section icon={Percent} title="Discount" headingId="coupon-kind-heading" description="What the coupon takes off.">
+        <Section icon={Percent} title="Discount" headingId="coupon-kind-heading">
           <fieldset>
             <legend className="sr-only">Kind of discount</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -564,7 +558,6 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                   />
                   <span>
                     <span className="block font-bold">{COUPON_KIND_NAMES[kind]}</span>
-                    <span className="mt-0.5 block text-sm text-muted-foreground">{KIND_HINTS[kind]}</span>
                   </span>
                 </label>
               ))}
@@ -576,50 +569,38 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
             <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2">
               {values.kind === "percent" && (
                 <>
-                  {numberField("percent", "Percentage off", { length: 3, hint: "From 1 to 100. 100 makes the items free." })}
+                  {numberField("percent", "Percentage off", { length: 3 })}
                   {numberField(
                     "maxDiscount",
                     <>
                       Most it takes off <span className="font-normal text-muted-foreground">(optional)</span>
                     </>,
-                    { prefix: "₹", hint: "A cap, like ₹300 on 50% off. Leave empty for no cap." },
+                    { prefix: "₹", hint: "Empty: no cap." },
                   )}
                 </>
               )}
               {values.kind === "fixed" &&
-                numberField("amount", "Amount off", { prefix: "₹", hint: "Never more than the items cost, so the order can't go below the shipping fee." })}
+                numberField("amount", "Amount off", { prefix: "₹" })}
               {values.kind === "buy-get" && (
                 <>
-                  {numberField("buyQuantity", "Customer buys", { length: 2, hint: "How many pieces they pay for in full." })}
-                  {numberField("getQuantity", "Customer gets", { length: 2, hint: "How many more pieces come discounted." })}
-                  {numberField("getPercent", "Off the pieces they get (%)", {
-                    length: 3,
-                    hint: "100 makes them free: buy 1 get 1 free. 50 is buy 1 get 1 at half price.",
-                  })}
+                  {numberField("buyQuantity", "Customer buys", { length: 2 })}
+                  {numberField("getQuantity", "Customer gets", { length: 2 })}
+                  {numberField("getPercent", "Off the pieces they get (%)", { length: 3, hint: "100: free. 50: half price." })}
                   {numberField(
                     "maxDiscount",
                     <>
                       Most it takes off <span className="font-normal text-muted-foreground">(optional)</span>
                     </>,
-                    { prefix: "₹", hint: "Leave empty for no cap." },
+                    { prefix: "₹", hint: "Empty: no cap." },
                   )}
-                  <p className="text-sm text-muted-foreground sm:col-span-2">
-                    The pieces are counted across every eligible item in the cart, and the lowest-priced ones are the ones discounted.
-                    With 4 pieces, buy 1 get 1 makes the 2 cheapest free.
-                  </p>
+                  <p className="text-sm text-muted-foreground sm:col-span-2">The cheapest pieces get the discount.</p>
                 </>
               )}
             </div>
           )}
-          {values.kind === "free-shipping" && (
-            <p className="mt-5 text-sm text-muted-foreground">
-              Takes off the shipping fees of the products it&apos;s for. On a customer&apos;s first order shipping is already free, so it
-              saves nothing there.
-            </p>
-          )}
         </Section>
 
-        <Section icon={Target} title="Applies to" headingId="coupon-scope-heading" description="Which products the coupon is for.">
+        <Section icon={Target} title="Applies to" headingId="coupon-scope-heading">
           <fieldset>
             <legend className="sr-only">Products it&apos;s for</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -641,14 +622,11 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
           {errorFor("scope")}
 
           {values.scope === "categories" && (
-            <fieldset className="mt-5" aria-describedby={describe("categories", "coupon-categories-hint")}>
+            <fieldset className="mt-5" aria-describedby={describe("categories")}>
               <legend className={labelClass}>Categories</legend>
-              <p id="coupon-categories-hint" className={hintClass}>
-                A department or group covers every category under it.
-              </p>
               <div className="mt-3 max-h-80 overflow-y-auto rounded-xl border p-3">
                 {allCategories.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">The menu has no categories yet.</p>
+                  <p className="text-sm text-muted-foreground">No categories yet.</p>
                 ) : (
                   <ul className="space-y-1">
                     {allCategories.map(({ category, depth }, index) => {
@@ -699,11 +677,11 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
           )}
 
           <div className="mt-6 border-t pt-5">
-            {checkbox("excludeSaleItems", "Not on items already on sale", "Leaves out products sold below their MRP, so discounts don't stack.")}
+            {checkbox("excludeSaleItems", "Not on items already on sale", "Items priced below MRP.")}
           </div>
         </Section>
 
-        <Section icon={Users} title="Conditions" headingId="coupon-conditions-heading" description="What the order and the customer need.">
+        <Section icon={Users} title="Conditions" headingId="coupon-conditions-heading">
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             {numberField(
               "minSpend",
@@ -714,17 +692,17 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                 prefix: "₹",
                 hint:
                   values.scope === "all" && !values.excludeSaleItems
-                    ? "The items' total after discounts on MRP, before shipping."
-                    : "Counted on the items it's for only, after discounts on MRP.",
+                    ? "Items' total, before shipping."
+                    : "Eligible items only.",
               },
             )}
           </div>
           <div className="mt-5">
-            {checkbox("firstOrderOnly", "First order only", "Only customers who haven't ordered before, not counting cancelled orders.")}
+            {checkbox("firstOrderOnly", "First order only")}
           </div>
         </Section>
 
-        <Section icon={CalendarRange} title="Dates and limits" headingId="coupon-limits-heading" description="When it can be used, and how often.">
+        <Section icon={CalendarRange} title="Dates and limits" headingId="coupon-limits-heading">
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
               <label className={labelClass} htmlFor="coupon-startsAt">
@@ -739,7 +717,7 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                 onChange={(event) => update({ startsAt: event.target.value }, "startsAt")}
               />
               <p id="coupon-startsAt-hint" className={hintClass}>
-                From midnight, India time. Empty: it starts now.
+                Empty: starts now.
               </p>
               {errorFor("startsAt")}
             </div>
@@ -757,7 +735,7 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                 onChange={(event) => update({ endsAt: event.target.value }, "endsAt")}
               />
               <p id="coupon-endsAt-hint" className={hintClass}>
-                Through the end of the day. Empty: no end date.
+                Empty: no end date.
               </p>
               {errorFor("endsAt")}
             </div>
@@ -766,14 +744,14 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
               <>
                 Uses in all <span className="font-normal text-muted-foreground">(optional)</span>
               </>,
-              { length: 7, hint: "Like 100 for the first 100 orders. Empty: no limit. Cancelled orders give their use back." },
+              { length: 7, hint: "Empty: no limit." },
             )}
             {numberField(
               "perCustomer",
               <>
                 Uses per customer <span className="font-normal text-muted-foreground">(optional)</span>
               </>,
-              { length: 3, hint: "1 lets each customer use it once. Empty: no limit." },
+              { length: 3, hint: "Empty: no limit." },
             )}
           </div>
         </Section>
@@ -783,8 +761,8 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
       <div className="space-y-6 lg:sticky lg:top-below-header lg:max-h-[calc(100dvh-var(--header-height,0px)-3rem)] lg:overflow-y-auto lg:overscroll-contain">
         <Section icon={Eye} title="Status" headingId="coupon-status">
           <div className="space-y-5">
-            {checkbox("active", "Can be used", "Untick to pause it. Carts that have it say it can't be used for now.")}
-            {checkbox("listed", "Show in the cart's offers", "Customers see it in the cart and can apply it with a tap. Untick for a code you share yourself.")}
+            {checkbox("active", "Can be used", "Untick to pause it.")}
+            {checkbox("listed", "Show in the cart's offers", "Untick for a code you share yourself.")}
           </div>
 
           <div className="mt-6 border-t pt-5">
@@ -801,7 +779,7 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
                 {notice}
               </p>
             )}
-            {!isNew && changed && !busy && <p className={`${hintClass} mt-3`}>You have changes that aren&apos;t saved.</p>}
+            {!isNew && changed && !busy && <p className={`${hintClass} mt-3`}>Unsaved changes.</p>}
           </div>
         </Section>
 
@@ -813,7 +791,7 @@ function CouponFields({ coupon, products = [], categories, onAdded }: {
             <span className="inline-flex rounded-md border border-dashed border-primary px-2 py-0.5 font-mono text-sm font-bold tracking-wider text-brand">
               {values.code || "CODE"}
             </span>
-            <p className="mt-2 font-bold">{describable ? describeCoupon(rules) : "Fill in the discount to see it here"}</p>
+            <p className="mt-2 font-bold">{describable ? describeCoupon(rules) : "Fill in the discount"}</p>
             {values.description.trim() && <p className="mt-0.5 text-sm text-foreground/80">{values.description.trim()}</p>}
             {terms.length > 0 && (
               <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">

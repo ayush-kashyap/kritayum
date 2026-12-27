@@ -15,7 +15,7 @@ export function AdminUnavailable() {
       role="alert"
       className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-destructive/40 bg-destructive/5 p-5"
     >
-      <p className="text-destructive">We can&apos;t reach the database right now. Please try again in a moment.</p>
+      <p className="text-destructive">Can&apos;t reach the database. Try again in a moment.</p>
       <RetryButton />
     </div>
   );

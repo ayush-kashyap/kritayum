@@ -29,13 +29,7 @@ export default function DeleteCoupon({ id, code }: { id: string; code: string })
   }
 
   return (
-    <Section
-      tone="danger"
-      icon={Trash2}
-      title="Delete coupon"
-      headingId="delete-coupon"
-      description="This removes it for good. Orders that used it keep it; carts that have it applied say it can't be used. To stop it for a while, untick “Can be used” instead."
-    >
+    <Section tone="danger" icon={Trash2} title="Delete coupon" headingId="delete-coupon" description="To pause it instead, untick “Can be used”.">
       {confirming ? (
         <div role="group" aria-labelledby="delete-confirm">
           <p id="delete-confirm" className="font-bold">

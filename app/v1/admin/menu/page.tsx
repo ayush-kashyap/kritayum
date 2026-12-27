@@ -35,10 +35,7 @@ async function Menu({ searchParams }: { searchParams: PageProps<"/v1/admin/menu"
 export default function AdminMenuPage({ searchParams }: PageProps<"/v1/admin/menu">) {
   return (
     <>
-      <PageHeading
-        title="Menu"
-        description="The categories in the shop's menu. They also make the category pages, the home page's tiles and the footer's links."
-      />
+      <PageHeading title="Menu" />
       <div className="mt-8">
         <Suspense
           fallback={

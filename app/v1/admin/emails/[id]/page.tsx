@@ -42,11 +42,10 @@ const RECIPIENT_STATUS = {
 // What happened, said once just after sending
 function SentNote({ email }: { email: SentEmailDetails }) {
   const reachable = email.total - email.skipped;
-  const left = email.skipped > 0 ? ` ${email.skipped} who unsubscribed ${email.skipped === 1 ? "was" : "were"} left out.` : "";
   if (email.status === "sent") {
     return (
       <p role="status" className="mt-6 rounded-xl border bg-card px-4 py-3">
-        Sent to {email.sent} {email.sent === 1 ? "person" : "people"}.{left}
+        Sent to {email.sent} {email.sent === 1 ? "person" : "people"}.
       </p>
     );
   }
@@ -76,7 +75,7 @@ async function EmailDetails({ params, searchParams }: PageProps<"/v1/admin/email
   for (const person of email.recipients) {
     if (person.status === "failed") reasons.set(person.error ?? "Unknown", (reasons.get(person.error ?? "Unknown") ?? 0) + 1);
   }
-  if (email.status === "stalled" && email.pending > 0) reasons.set("Sending stopped part way, before these were sent.", email.pending);
+  if (email.status === "stalled" && email.pending > 0) reasons.set("Sending stopped part way.", email.pending);
   const shownAs = email.recipients.find((person) => person.status === "sent") ?? email.recipients[0];
 
   return (
@@ -102,7 +101,7 @@ async function EmailDetails({ params, searchParams }: PageProps<"/v1/admin/email
       {justSent && <SentNote email={email} />}
       {email.status === "sending" && (
         <p role="status" className="mt-6 rounded-xl border bg-card px-4 py-3">
-          Still sending: {email.sent} of {email.total - email.skipped} sent so far. This page keeps up by itself.
+          Sending: {email.sent} of {email.total - email.skipped} sent so far.
           <KeepUpdating />
         </p>
       )}
@@ -170,7 +169,7 @@ async function EmailDetails({ params, searchParams }: PageProps<"/v1/admin/email
           </div>
           {people.length > SHOWN && (
             <p className="mt-3 text-sm text-muted-foreground">
-              Showing the first {SHOWN} of {people.length}, problems first.
+              Showing the first {SHOWN} of {people.length}.
             </p>
           )}
         </Section>

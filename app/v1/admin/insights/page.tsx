@@ -13,7 +13,6 @@ import {
   readPage,
   readPeriod,
   restockDemand,
-  STILL_THERE_MS,
   type InsightCustomer,
   type InsightPeriod,
 } from "@/app/lib/admin-insights";
@@ -42,7 +41,6 @@ function hrefWith(params: Params, changes: Record<string, string | number | null
 }
 
 const percent = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : "–");
-const stillMinutes = STILL_THERE_MS / 60_000;
 
 async function orNull<T>(load: () => Promise<T>): Promise<T | null> {
   try {
@@ -119,28 +117,27 @@ async function CheckoutSection({ params, period }: { params: Params; period: Ins
   return (
     <section aria-labelledby="checkouts" className="flex flex-col gap-4">
       <SectionHeading id="checkouts" icon={CreditCard} title="Left at checkout">
-        Signed-in customers who opened checkout in the last {period} days, and how far they got. Each customer counts once a day. Someone is counted
-        as having left {stillMinutes} minutes after they were last there.
-        {funnel.countedFrom && ` Counted since ${formatDate(funnel.countedFrom)}, when this began.`}
+        Signed-in customers only.
+        {funnel.countedFrom && ` Counted since ${formatDate(funnel.countedFrom)}.`}
       </SectionHeading>
       <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Tile label="Opened checkout" value={funnel.opened} note={`${funnel.customers} ${funnel.customers === 1 ? "customer" : "customers"}`} />
-        <Tile label="Ordered" value={funnel.ordered} note={`${percent(funnel.ordered, funnel.opened)} of those who opened it`} />
-        <Tile label="Left at payment" value={funnel.atPayment} note="Started paying online, never paid" />
+        <Tile label="Ordered" value={funnel.ordered} note={`${percent(funnel.ordered, funnel.opened)} of opened`} />
+        <Tile label="Left at payment" value={funnel.atPayment} />
         <Tile
           label="Left before ordering"
           value={funnel.beforePlacing}
-          note={funnel.stillThere > 0 ? `${funnel.stillThere} still at checkout now` : "Didn't place the order"}
+          note={funnel.stillThere > 0 ? `${funnel.stillThere} still at checkout` : undefined}
         />
       </ul>
       <p className="text-sm text-muted-foreground">
-        Carts left at checkout came to <span className="font-bold text-foreground">{formatRupees(funnel.leftValue)}</span>. From the orders
-        themselves, {funnel.unpaidOrders} online {funnel.unpaidOrders === 1 ? "order was" : "orders were"} started and never paid in this period
+        Left in carts: <span className="font-bold text-foreground">{formatRupees(funnel.leftValue)}</span>. Unpaid online orders:{" "}
+        {funnel.unpaidOrders}
         {funnel.unpaidOrders > 0 && ` (${formatRupees(funnel.unpaidValue)})`}.
       </p>
       <Card id="left-list" title={`Who left (${left.total})`}>
         {left.rows.length === 0 ? (
-          <Empty>Nobody has left at checkout in the last {period} days.</Empty>
+          <Empty>Nobody left at checkout.</Empty>
         ) : (
           <>
             {/* relative: so the hidden labels inside are clipped too, rather than widening the page on phones */}
@@ -219,15 +216,14 @@ async function CartsSection({ params }: { params: Params }) {
   return (
     <section aria-labelledby="carts" className="flex flex-col gap-4">
       <SectionHeading id="carts" icon={ShoppingCart} title="Carts not ordered">
-        Signed-in customers with items still in their cart. Items leave the cart once they&apos;re ordered, so none of these were. Guests&apos; carts
-        are kept in their own browser, so they can&apos;t be listed.
+        Signed-in customers only.
       </SectionHeading>
       <Card
         id="carts-list"
         title={`${carts.total} ${carts.total === 1 ? "cart" : "carts"}, ${carts.pieces} ${carts.pieces === 1 ? "piece" : "pieces"}`}
       >
         {carts.rows.length === 0 ? (
-          <Empty>No signed-in customer has anything in their cart right now.</Empty>
+          <Empty>No carts right now.</Empty>
         ) : (
           <>
             <div className="relative overflow-x-auto">
@@ -323,15 +319,14 @@ async function RestockSection() {
   return (
     <section aria-labelledby="restock" className="flex flex-col gap-4">
       <SectionHeading id="restock" icon={Bell} title="Waiting for a restock">
-        Customers who asked to be emailed when a sold-out size is back. Restocking it in Products, or a cancelled order giving pieces back, emails
-        them once. {demand.emailedLately} emailed in the last 30 days.
+        {demand.emailedLately} emailed in the last 30 days.
       </SectionHeading>
       <Card
         id="restock-list"
         title={`${demand.requests} ${demand.requests === 1 ? "request" : "requests"} from ${demand.customers} ${demand.customers === 1 ? "customer" : "customers"}`}
       >
         {demand.rows.length === 0 ? (
-          <Empty>Nobody is waiting for a sold-out size.</Empty>
+          <Empty>Nobody is waiting.</Empty>
         ) : (
           <div className="relative overflow-x-auto">
             <table className="w-full min-w-[40rem] text-left">
@@ -374,7 +369,7 @@ async function RestockSection() {
                     <td className="px-4 py-3">
                       {row.left === null || row.left > 0 ? (
                         <span className="text-muted-foreground">
-                          {row.left === null ? "Not counted" : `${row.left} left`}: emails go out when it&apos;s next saved
+                          {row.left === null ? "Not counted" : `${row.left} left`}: emails go on next save
                         </span>
                       ) : (
                         <span className="font-bold">Sold out</span>
@@ -442,10 +437,7 @@ function InsightsSkeleton() {
 export default function AdminInsightsPage({ searchParams }: PageProps<"/v1/admin/insights">) {
   return (
     <>
-      <PageHeading
-        title="Insights"
-        description="Who reached checkout and left, carts that weren't ordered, and the sold-out sizes customers are waiting for."
-      />
+      <PageHeading title="Insights" />
       <div className="mt-8">
         <Suspense fallback={<InsightsSkeleton />}>
           <Insights searchParams={searchParams} />

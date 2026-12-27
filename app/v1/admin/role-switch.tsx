@@ -38,7 +38,7 @@ export default function RoleSwitch({ role }: { role: StaffRole }) {
   return (
     <div className="relative min-w-0">
       <label htmlFor="view-as" className="sr-only">
-        Your role. Choose another to view the panel as it
+        View the panel as
       </label>
       <div className="relative min-w-0">
         {viewing && <Eye className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" aria-hidden="true" />}
@@ -106,8 +106,7 @@ export function ViewingAsNotice({ role }: { role: GrantableRole }) {
     >
       <Eye className="hidden size-5 shrink-0 text-brand sm:block" aria-hidden="true" />
       <p className="flex-1 text-sm">
-        <span className="font-bold text-brand">You&apos;re viewing the panel as {ROLES[role].label}.</span> Pages and actions follow this role until
-        you switch back, for 2 hours at most. Changes you make are real and saved under your name.
+        <span className="font-bold text-brand">Viewing as {ROLES[role].label}.</span> Changes you make are real.
       </p>
       <button
         type="button"

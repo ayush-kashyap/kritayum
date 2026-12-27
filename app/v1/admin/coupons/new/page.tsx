@@ -20,7 +20,7 @@ export default function NewCouponPage() {
   return (
     <>
       <BackLink href="/v1/admin/coupons">All coupons</BackLink>
-      <PageHeading title="New coupon" description="Customers can use it as soon as it's added and its first day comes, unless you pause it." />
+      <PageHeading title="New coupon" />
       <div className="mt-8">
         <Suspense
           fallback={

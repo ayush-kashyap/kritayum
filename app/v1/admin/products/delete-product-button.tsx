@@ -97,8 +97,7 @@ function ConfirmDelete({ id, name, onCancel }: { id: string; name: string; onCan
           Delete this product?
         </h2>
         <p id={textId} className="mt-2 text-base text-muted-foreground">
-          &ldquo;{name}&rdquo; will be removed for good. Customers who have it in their cart will see it as no longer
-          available. To take it off the shop for a while, hide it instead.
+          &ldquo;{name}&rdquo; will be deleted. This can&apos;t be undone.
         </p>
         {error && (
           <p role="alert" className="mt-3 text-sm text-destructive">

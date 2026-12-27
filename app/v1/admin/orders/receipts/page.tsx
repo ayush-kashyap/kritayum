@@ -62,9 +62,6 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
         <BackLink href="/v1/admin/orders">All orders</BackLink>
         <div className="mt-6 rounded-2xl border border-dashed p-8 text-center">
           <p className="font-bold text-brand">No orders chosen to print</p>
-          <p className="mt-1 text-muted-foreground">
-            Open an order and choose Print receipt, or print every order waiting to be packed from the list.
-          </p>
         </div>
       </>
     );
@@ -90,10 +87,7 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
         <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-3xl font-bold text-brand">{orders.length === 1 ? "Delivery receipt" : `${orders.length} delivery receipts`}</h1>
-            <p className="mt-1 text-muted-foreground">
-              For {what}. Each prints on its own page
-              {choice.paper === "a4" ? ": the label on top, to cut off and stick on the parcel, and the receipt to go inside." : "."}
-            </p>
+            <p className="mt-1 text-muted-foreground">For {what}.</p>
           </div>
           {orders.length > 0 && <PrintButton label={orders.length === 1 ? "Print" : `Print ${orders.length}`} />}
         </div>
@@ -125,7 +119,7 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
         <div className="mt-4 space-y-2 text-sm">
           {!shop.address && (
             <p className="rounded-xl bg-destructive/10 px-4 py-3 text-destructive">
-              The shop&apos;s address isn&apos;t saved, so the labels have no return address.{" "}
+              Labels have no return address.{" "}
               {canUse(admin.role, "settings") ? (
                 <>
                   <Link href="/v1/admin/settings" className="font-bold underline">
@@ -140,25 +134,16 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
           )}
           {more > 0 && (
             <p className="rounded-xl bg-primary/10 px-4 py-3">
-              These are the oldest {MAX_RECEIPTS}. {more} more {more === 1 ? "is" : "are"} waiting: move these on once they&apos;re printed to see the
-              rest.
+              Showing the oldest {MAX_RECEIPTS}; {more} more waiting.
             </p>
           )}
-          {missing > 0 && (
-            <p className="rounded-xl bg-primary/10 px-4 py-3">
-              {missing} of the orders asked for {missing === 1 ? "isn't" : "aren't"} here: cancelled orders, and numbers that aren&apos;t orders, have
-              no receipt.
-            </p>
-          )}
+          {missing > 0 && <p className="rounded-xl bg-primary/10 px-4 py-3">{missing} skipped: cancelled or not found.</p>}
         </div>
       </div>
 
       {orders.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed p-8 text-center print:hidden">
           <p className="font-bold text-brand">Nothing to print</p>
-          <p className="mt-1 text-muted-foreground">
-            {status ? `There are no ${ORDER_STATUS_NAMES[status].toLowerCase()} orders right now.` : "None of these orders can have a receipt."}
-          </p>
         </div>
       ) : (
         <div className="mt-8 space-y-8 print:mt-0 print:space-y-0">
@@ -178,7 +163,7 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
                 <>
                   <ParcelLabel order={order} shop={shop} size="a4" />
                   <p className="my-[5mm] border-t border-dashed border-black pt-[1mm] text-center text-[8pt]" aria-hidden="true">
-                    Cut here · stick the label above on the parcel · put the receipt below inside
+                    Cut here
                   </p>
                   <DeliveryReceipt order={order} shop={shop} site={site} />
                 </>

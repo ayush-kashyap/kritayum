@@ -74,7 +74,7 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/v1/admin
     <>
       {(added || deleted) && (
         <p role="status" className="mb-6 rounded-xl bg-primary/10 px-4 py-3 text-sm font-bold text-brand">
-          {added ? "Coupon added. Customers can use it as soon as it starts." : "Coupon deleted. Orders that used it keep it."}
+          {added ? "Coupon added." : "Coupon deleted."}
         </p>
       )}
 
@@ -135,10 +135,6 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/v1/admin
           {counts.all === 0 ? (
             <>
               <p className="font-bold text-brand">No coupons yet</p>
-              <p className="mx-auto mt-2 max-w-prose text-muted-foreground">
-                Make a code for money off: a percentage, a fixed amount, buy one get one, or free shipping. You choose who can use
-                it, on what, and for how long.
-              </p>
               <Link href="/v1/admin/coupons/new" className={`${primaryButtonClass} mx-auto mt-5 inline-flex`}>
                 <Plus className="size-5" aria-hidden="true" />
                 Create your first coupon
@@ -254,7 +250,6 @@ export default function AdminCouponsPage({ searchParams }: PageProps<"/v1/admin/
     <>
       <PageHeading
         title="Coupons"
-        description="Codes customers enter at the cart for money off. Open one to change it or see the orders that used it."
         action={
           <Link href="/v1/admin/coupons/new" className={primaryButtonClass}>
             <Plus className="size-5" aria-hidden="true" />

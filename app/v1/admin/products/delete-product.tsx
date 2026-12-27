@@ -34,7 +34,7 @@ export default function DeleteProduct({ id, name }: { id: string; name: string }
       icon={Trash2}
       title="Delete product"
       headingId="delete-product"
-      description="This removes it for good. Customers who have it in their cart will see it as no longer available. To take it off the shop for a while, untick “Show in the shop” instead."
+      description="To hide it instead, untick “Show in the shop”."
     >
       {confirming ? (
         <div role="group" aria-labelledby="delete-confirm">

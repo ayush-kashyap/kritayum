@@ -144,7 +144,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
     const found: Partial<Record<Field, string>> = { ...emailContentProblems(content) };
     if (audience === "customers") {
       if (customers === 0) found.audience = "There are no customers yet";
-      else if (reachable === 0) found.audience = "Every customer has unsubscribed from these emails";
+      else if (reachable === 0) found.audience = "Every customer has unsubscribed";
     } else if (addresses.invalid.length > 0) {
       const shown = addresses.invalid.slice(0, 3).map((word) => `“${word.slice(0, 60)}”`).join(", ");
       found.people = `${addresses.invalid.length === 1 ? "This isn't an email address" : "These aren't email addresses"}: ${shown}${addresses.invalid.length > 3 ? ` and ${addresses.invalid.length - 3} more` : ""}`;
@@ -201,7 +201,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
     const { status, data } = await sendJson<{ sentTo: string }>("/api/admin/emails/test", "POST", { ...content, from: sender?.address });
     setBusy(null);
     if (status === 200 && data.sentTo) {
-      setNotice(`Test sent to ${data.sentTo}. It can take a minute to arrive.`);
+      setNotice(`Test sent to ${data.sentTo}.`);
       return;
     }
     showProblems((data.fields ?? {}) as Partial<Record<Field, string>>, data.fields ? null : (data.error ?? GENERIC_ERROR));
@@ -307,12 +307,12 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(
                 [
-                  ["people", "Particular people", "Type their addresses, or find customers.", UserRound],
+                  ["people", "Particular people", "Type addresses or find customers.", UserRound],
                   [
                     "customers",
                     "All customers",
                     `${customers} ${customers === 1 ? "customer" : "customers"}${
-                      unsubscribedCustomers > 0 ? `. ${unsubscribedCustomers} unsubscribed and won't get it.` : "."
+                      unsubscribedCustomers > 0 ? ` (${unsubscribedCustomers} unsubscribed)` : ""
                     }`,
                     Users,
                   ],
@@ -371,8 +371,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                   }}
                 />
                 <p id="email-people-hint" className={hintClass}>
-                  Separate them with commas or new lines. Each person gets their own copy, so nobody sees the
-                  others.
+                  Separate with commas or new lines.
                   {addresses.valid.length > 0 && (
                     <>
                       {" "}
@@ -398,7 +397,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
           )}
         </Section>
 
-        <Section icon={Mail} title="Email" headingId="email-words" description="Written here, sent in the shop's email design.">
+        <Section icon={Mail} title="Email" headingId="email-words">
           <div className="space-y-5">
             {senders.length > 1 && sender ? (
               <div>
@@ -409,7 +408,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                   id="email-from"
                   value={sender.address}
                   aria-invalid={Boolean(fieldErrors.from)}
-                  aria-describedby={describe("from", "email-from-hint")}
+                  aria-describedby={describe("from", replyTo ? "email-from-hint" : undefined)}
                   onChange={(event) => {
                     setFromAddress(event.target.value);
                     changed("from");
@@ -422,9 +421,11 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                     </option>
                   ))}
                 </Select>
-                <p id="email-from-hint" className={hintClass}>
-                  {replyTo ? `Replies go to ${replyTo}.` : "Replies come back to this address."}
-                </p>
+                {replyTo && (
+                  <p id="email-from-hint" className={hintClass}>
+                    Replies go to {replyTo}.
+                  </p>
+                )}
                 {errorFor("from")}
               </div>
             ) : (
@@ -432,10 +433,6 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                 <div>
                   <p className={labelClass}>From</p>
                   <p className="mt-1.5 break-words">{sender.from}</p>
-                  <p className={hintClass}>
-                    To send from another address too, add it to MAIL_SENDERS in the site&apos;s settings, then restart
-                    the site.
-                  </p>
                   {errorFor("from")}
                 </div>
               )
@@ -455,7 +452,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                 onChange={(event) => update({ subject: event.target.value }, "subject")}
               />
               <p id="email-subject-hint" className={hintClass}>
-                Write {"{{name}}"} to put in each person&apos;s first name.
+                Use {"{{name}}"} for their first name.
               </p>
               {errorFor("subject")}
             </div>
@@ -475,7 +472,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                 onChange={(event) => update({ heading: event.target.value }, "heading")}
               />
               <p id="email-heading-hint" className={hintClass}>
-                The big title at the top. Leave it empty to use the subject.
+                Empty uses the subject.
               </p>
               {errorFor("heading")}
             </div>
@@ -531,7 +528,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                 rows={14}
                 maxLength={EMAIL_LIMITS.message}
                 className={`${inputClass} mt-0! h-auto resize-y rounded-t-none! py-3 leading-relaxed`}
-                placeholder={"Write the email here.\n\nLeave a blank line between paragraphs."}
+                placeholder="Write the email here."
                 value={content.message}
                 aria-invalid={Boolean(fieldErrors.message)}
                 aria-describedby={describe("message", "email-message-hint")}
@@ -558,7 +555,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
                   ))}
                 </dl>
                 <p className="mt-3 text-muted-foreground">
-                  A blank line starts a new paragraph. Web addresses become links by themselves.
+                  A blank line starts a new paragraph.
                 </p>
               </details>
             </div>
@@ -616,7 +613,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
             content={content}
             person={{ name: admin.name, customer: true, unsubscribeUrl: null }}
             from={sender?.from ?? null}
-            caption="Shown with your name. Each person sees their own."
+            caption="Shown with your name."
           />
         </Section>
 
@@ -626,8 +623,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
           </h2>
           {!ready && (
             <p className="mb-4 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-              Email sending isn&apos;t set up yet. Add the Brevo SMTP settings (SMTP_HOST, SMTP_USER, SMTP_PASS) and MAIL_FROM to the site&apos;s settings, then
-              restart the site.
+              Email sending isn&apos;t set up. Add SMTP_HOST, SMTP_USER, SMTP_PASS and MAIL_FROM, then restart the site.
             </p>
           )}
           {shownError && (
@@ -650,7 +646,7 @@ function Composer({ admin, senders, replyTo, customers, unsubscribedCustomers, s
               {sendLabel}
             </button>
           </div>
-          <p className={hintClass}>The test goes to {admin.email}, marked [Test].</p>
+          <p className={hintClass}>Tests go to {admin.email}.</p>
         </section>
       </div>
 
@@ -720,7 +716,7 @@ function CustomerSearch({ chosen, onAdd }: { chosen: string[]; onAdd: (email: st
       <p className="sr-only" aria-live="polite">
         {shown && (shown.customers === null ? "Couldn't search" : `${shown.customers.length} found`)}
       </p>
-      {shown?.customers === null && <p className={fieldErrorClass}>Couldn&apos;t search just now. Try again.</p>}
+      {shown?.customers === null && <p className={fieldErrorClass}>Couldn&apos;t search. Try again.</p>}
       {shown?.customers?.length === 0 && <p className={hintClass}>No customers match &ldquo;{words}&rdquo;.</p>}
       {shown?.customers && shown.customers.length > 0 && (
         <ul aria-label="Customers found" className="mt-2 divide-y rounded-xl border bg-background">
@@ -793,8 +789,8 @@ function ConfirmSend({ subject, who, from, skipped, busy, onSend, onCancel }: {
         </h2>
         <div id={textId} className="mt-2 space-y-2 text-base text-muted-foreground">
           <p>
-            &ldquo;{subject}&rdquo; goes to <span className="font-bold text-foreground">{who}</span>, each with their own copy.
-            {skipped > 0 && ` ${skipped} who unsubscribed won't get it.`}
+            &ldquo;{subject}&rdquo; goes to <span className="font-bold text-foreground">{who}</span>.
+            {skipped > 0 && ` ${skipped} unsubscribed won't get it.`}
           </p>
           {from && (
             <p>
@@ -804,7 +800,7 @@ function ConfirmSend({ subject, who, from, skipped, busy, onSend, onCancel }: {
           <p>Sent emails can&apos;t be taken back.</p>
           {busy && (
             <p role="status" className="text-foreground">
-              Sending… This can take a minute when it&apos;s going to many people.
+              This can take a minute.
             </p>
           )}
         </div>

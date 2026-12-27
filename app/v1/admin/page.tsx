@@ -37,10 +37,10 @@ function RoleCard({ role, denied, viewing }: { role: StaffRole; denied: AdminAre
           <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           {viewing ? (
             <>
-              {label}, the role you&apos;re viewing the panel as, doesn&apos;t include {AREA_LABELS[denied]}.
+              {label} doesn&apos;t include {AREA_LABELS[denied]}.
             </>
           ) : (
-            <>Your role doesn&apos;t include {AREA_LABELS[denied]}. Ask someone who manages the team if you need it.</>
+            <>Your role doesn&apos;t include {AREA_LABELS[denied]}.</>
           )}
         </p>
       )}
@@ -118,7 +118,7 @@ function OverviewSkeleton() {
 export default function AdminOverviewPage({ searchParams }: PageProps<"/v1/admin">) {
   return (
     <>
-      <PageHeading title="Overview" description="Your shop at a glance: the parts your role includes." />
+      <PageHeading title="Overview" />
       <div className="mt-8">
         <Suspense fallback={<OverviewSkeleton />}>
           <Overview searchParams={searchParams} />
