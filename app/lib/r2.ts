@@ -126,3 +126,57 @@ export async function deleteStoredDesign(key: string) {
   const response = await clientFor(settings).fetch(`${settings.endpoint}/${settings.bucket}/${key}`, { method: "DELETE", cache: "no-store" });
   await response.arrayBuffer();
 }
+
+// Whether a key can name a file of the shop's: no full addresses, no "..", nothing outside the bucket
+const isStoredKey = (key: string) => /^[A-Za-z0-9][A-Za-z0-9._/-]{0,299}$/.test(key) && !key.split("/").includes("..");
+
+// Deletes one file from the bucket, like a product photo or a design nobody needs any more. Already
+// gone is fine. Does nothing while R2 isn't set up, or for anything that isn't a key. Throws when R2
+// refuses.
+export async function deleteStoredFile(key: string) {
+  const settings = r2Settings();
+  if (!settings || !isStoredKey(key)) return;
+  const response = await clientFor(settings).fetch(`${settings.endpoint}/${settings.bucket}/${key}`, { method: "DELETE", cache: "no-store" });
+  await response.arrayBuffer();
+  if (!response.ok && response.status !== 404) throw new Error(`R2 answered ${response.status} deleting ${key}`);
+}
+
+// Deletes these files, a few at a time. Returns how many couldn't be deleted (each is logged).
+export async function deleteStoredFiles(keys: string[]) {
+  let failed = 0;
+  for (let start = 0; start < keys.length; start += 10) {
+    const results = await Promise.allSettled(keys.slice(start, start + 10).map((key) => deleteStoredFile(key)));
+    for (const result of results) {
+      if (result.status === "rejected") {
+        failed += 1;
+        console.error("Couldn't delete a file from R2:", result.reason);
+      }
+    }
+  }
+  return failed;
+}
+
+const XML_ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" };
+const fromXml = (text: string) => text.replace(/&(?:amp|lt|gt|quot|apos);/g, (entity) => XML_ENTITIES[entity]);
+
+// The keys of every file in the bucket under prefix, like a customer's designs folder. Empty while
+// R2 isn't set up. Throws when R2 refuses.
+export async function listStoredFiles(prefix: string) {
+  const settings = r2Settings();
+  if (!settings) return [];
+  const keys: string[] = [];
+  let next: string | null = null;
+  do {
+    const link = new URL(`${settings.endpoint}/${settings.bucket}`);
+    link.searchParams.set("list-type", "2");
+    link.searchParams.set("prefix", prefix);
+    if (next) link.searchParams.set("continuation-token", next);
+    const response = await clientFor(settings).fetch(link.toString(), { cache: "no-store" });
+    const xml = await response.text();
+    if (!response.ok) throw new Error(`R2 answered ${response.status} listing ${prefix}`);
+    for (const [, key] of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(fromXml(key));
+    const token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1];
+    next = xml.includes("<IsTruncated>true</IsTruncated>") && token ? fromXml(token) : null;
+  } while (next);
+  return keys;
+}

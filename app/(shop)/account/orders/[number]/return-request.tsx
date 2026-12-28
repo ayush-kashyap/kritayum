@@ -15,13 +15,14 @@ import { sendJson } from "@/app/lib/api-client";
 import {
   formatOrderDate,
   REQUEST_DETAILS_MAX,
-  REQUEST_KIND_NAMES,
   REQUEST_REASONS,
+  requestTitle,
   type OrderItemView,
   type OrderRequestView,
   type RequestKind,
   type RequestReason,
 } from "@/app/lib/order-rules";
+import { formatRupees } from "@/app/lib/cart-rules";
 import { returnSummary } from "@/app/lib/product-view";
 
 const GENERIC_ERROR = "Something went wrong. Try again in a moment.";
@@ -46,9 +47,17 @@ function RequestStatus({ request }: { request: OrderRequestView }) {
   return (
     // A status, so a screen reader reads it out when it replaces the button
     <div role="status" className="mt-3 rounded-xl bg-primary/10 px-4 py-3 text-sm">
-      <p className="font-bold text-brand">{REQUEST_KIND_NAMES[request.kind]} requested</p>
+      <p className="font-bold text-brand">{requestTitle(request.kind, request.status)}</p>
       <p className="mt-0.5 text-foreground/80">{facts.join(" · ")}</p>
-      <p className="mt-0.5 text-muted-foreground">We&apos;ll be in touch by email about what happens next.</p>
+      {request.note && <p className="mt-1 whitespace-pre-line">{request.note}</p>}
+      {request.refund && (
+        <p className="mt-1 font-bold">
+          {request.refund.status === "refunded" ? "Refunded" : "Refund on its way"}: {formatRupees(request.refund.amount)}
+        </p>
+      )}
+      {(request.status === "requested" || request.status === "approved") && (
+        <p className="mt-0.5 text-muted-foreground">We&apos;ll be in touch by email about what happens next.</p>
+      )}
     </div>
   );
 }

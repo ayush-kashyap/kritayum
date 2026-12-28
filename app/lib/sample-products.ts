@@ -1,8 +1,9 @@
 import type { ProductCardView } from "./product-view";
 
 // Shown on the home page only while the shop has no products, so the page shows how it will look.
-// They go away by themselves once the first product is added. Each is drawn as a plain picture in
-// its colour and marked "Sample", so it can't pass for something on sale.
+// They go away by themselves once the first product is added, and never show on the live site
+// (see getHomeProducts). Each is drawn as a plain picture in its colour and marked "Sample", so it
+// can't pass for something on sale.
 const sample = (
   id: number,
   name: string,

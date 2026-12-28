@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { ArrowLeftRight, Ban, Banknote, ChevronRight, Truck, Undo2 } from "lucide-react";
 import { AdminEditLink } from "@/app/components/admin-edit";
 import FormattedDescription from "@/app/components/formatted-description";
+import JsonLd from "@/app/components/json-ld";
 import ProductCard from "@/app/components/product-card";
 import { formatRupees } from "@/app/lib/cart-rules";
 import { getCategoryTree } from "@/app/lib/categories";
@@ -14,6 +15,7 @@ import { descriptionText } from "@/app/lib/description-format";
 import { SPEC_FIELDS, SPECS, suggestedGender } from "@/app/lib/product-specs";
 import { percentOff, returnSummary, type ProductPageView, type ProductReturns } from "@/app/lib/product-view";
 import { getProductPage, getRelatedProducts, productSlugsToPrebuild } from "@/app/lib/products";
+import { absoluteUrl, breadcrumbJsonLd, OPEN_GRAPH } from "@/app/lib/seo";
 import { soldOut } from "@/app/lib/stock";
 import { Loading, Skeleton } from "../../account/account-ui";
 import RetryButton from "../../account/retry-button";
@@ -39,6 +41,9 @@ export async function generateStaticParams() {
   return slugs.length > 0 ? slugs.map((slug) => ({ slug })) : [{ slug: NO_PRODUCT_SLUG }];
 }
 
+// A product page's address
+const productPath = (slug: string) => `/product/${slug}`;
+
 // For search results and link previews: the description's start without its formatting, or a plain
 // line when there's none
 function summary(product: ProductPageView) {
@@ -61,17 +66,22 @@ export async function generateMetadata({ params }: PageProps<"/product/[slug]">)
   return {
     title,
     description,
-    openGraph: { title, description, type: "website", images: product.photos.slice(0, 1) },
+    alternates: { canonical: productPath(product.slug) },
+    // Its first photo, or the shop's picture when it has none
+    openGraph: { ...OPEN_GRAPH, title, description, ...(product.photos.length > 0 ? { images: product.photos.slice(0, 1) } : {}) },
   };
 }
 
 // What search engines read about the product, such as its price for Google Shopping results
 function productJsonLd(product: ProductPageView) {
   const gender = suggestedGender(product.gender);
+  const url = absoluteUrl(productPath(product.slug));
   return {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
+    url,
+    sku: product.id,
     ...(product.description ? { description: descriptionText(product.description) } : {}),
     ...(product.photos.length > 0 ? { image: product.photos } : {}),
     ...(product.colour ? { color: product.colour } : {}),
@@ -82,6 +92,7 @@ function productJsonLd(product: ProductPageView) {
     countryOfOrigin: { "@type": "Country", name: product.countryOfOrigin },
     offers: {
       "@type": "Offer",
+      url,
       price: product.price,
       priceCurrency: "INR",
       availability: soldOut(product.stock) ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
@@ -311,11 +322,9 @@ async function Product({ params }: { params: Params }) {
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        // "<" is written as <, so text in the product can't close the script tag
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd(product)).replace(/</g, "\\u003c") }}
-      />
+      {/* For search engines: the product with its price, and the breadcrumb */}
+      <JsonLd data={productJsonLd(product)} />
+      <JsonLd data={breadcrumbJsonLd([...trail, { name: product.name, path: productPath(product.slug) }])} />
       <div className="flex items-start justify-between gap-3">
         <Breadcrumb trail={trail} name={product.name} />
         <AdminEditLink href={adminProductPath(product.id)} label={`Edit ${product.name}`}>

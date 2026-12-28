@@ -1,6 +1,6 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
-import logo from "@/app/assets/logo.svg";
+import logo from "@/app/assets/logo.png";
 import { formatPhone } from "@/app/(shop)/account/account-ui";
 import { formatRupees } from "@/app/lib/cart-rules";
 import { printPlaces } from "@/app/lib/custom-print";

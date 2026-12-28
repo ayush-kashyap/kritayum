@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import PasswordField from "@/app/components/forms/password-input";
 import { fieldErrorClass, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/app/components/forms/styles";
 import SubmitButton from "@/app/components/forms/submit-button";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
@@ -10,14 +11,18 @@ import { Section } from "../account-ui";
 import VerifyCodeForm from "../verify-code-form";
 
 type Step = "view" | "email" | "code";
+type Field = "email" | "currentPassword";
 
-// Changing the email takes a code sent to the new address, so a typo can't lock the customer
-// out and nobody can move an account to an inbox they don't own
+// Changing the email takes the current password and a code sent to the new address, so a typo can't
+// lock the customer out and nobody can move an account to an inbox they don't own. Other devices are
+// signed out, and the old address is told.
 export default function EmailForm({ email: savedEmail }: { email: string }) {
   const router = useRouter();
   const [email, setEmail] = useState(savedEmail);
   const [step, setStep] = useState<Step>("view");
   const [newEmail, setNewEmail] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<Field, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
@@ -25,12 +30,17 @@ export default function EmailForm({ email: savedEmail }: { email: string }) {
   const [codesLeft, setCodesLeft] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const requestCode = () => sendJson("/api/account/email/code", "POST", { email: newEmail });
+  const requestCode = () => sendJson("/api/account/email/code", "POST", { email: newEmail, currentPassword });
 
   async function onEmailSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!currentPassword) {
+      setFieldErrors({ currentPassword: "Enter your current password" });
+      return;
+    }
     setBusy(true);
     setError(null);
+    setFieldErrors({});
     const { status, data } = await requestCode();
     setBusy(false);
     // After a 429 "wait", go on to the code only when this address already has one that works
@@ -41,12 +51,15 @@ export default function EmailForm({ email: savedEmail }: { email: string }) {
       setStep("code");
       return;
     }
-    setError(data.fields?.email ?? data.error ?? GENERIC_ERROR);
+    if (data.fields) setFieldErrors(data.fields as Partial<Record<Field, string>>);
+    else setError(data.error ?? GENERIC_ERROR);
   }
 
   function cancel() {
     setStep("view");
     setNewEmail("");
+    setCurrentPassword("");
+    setFieldErrors({});
     setError(null);
   }
 
@@ -95,15 +108,35 @@ export default function EmailForm({ email: savedEmail }: { email: string }) {
             placeholder="you@example.com"
             autoFocus
             value={newEmail}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? "new-email-error" : undefined}
+            aria-invalid={Boolean(fieldErrors.email)}
+            aria-describedby={fieldErrors.email ? "new-email-error" : undefined}
             onChange={(event) => {
               setNewEmail(event.target.value);
+              setFieldErrors((errors) => ({ ...errors, email: undefined }));
+              setError(null);
+            }}
+          />
+          {fieldErrors.email && (
+            <p id="new-email-error" role="alert" className={fieldErrorClass}>
+              {fieldErrors.email}
+            </p>
+          )}
+          <input type="email" autoComplete="username" value={email} readOnly hidden />
+          <PasswordField
+            id="email-current-password"
+            className="mt-5 max-w-md"
+            label="Current password"
+            kind="current"
+            value={currentPassword}
+            error={fieldErrors.currentPassword}
+            onChange={(value) => {
+              setCurrentPassword(value);
+              setFieldErrors((errors) => ({ ...errors, currentPassword: undefined }));
               setError(null);
             }}
           />
           {error && (
-            <p id="new-email-error" role="alert" className={fieldErrorClass}>
+            <p role="alert" className="mt-4 text-sm text-destructive">
               {error}
             </p>
           )}
@@ -126,13 +159,14 @@ export default function EmailForm({ email: savedEmail }: { email: string }) {
           resendInSeconds={resendIn}
           codesLeft={codesLeft}
           resend={requestCode}
-          verify={(code) => sendJson("/api/account/email", "PATCH", { email: newEmail, code })}
+          verify={(code) => sendJson("/api/account/email", "PATCH", { email: newEmail, code, currentPassword })}
           onVerified={(data) => {
             const user = data.user as { email: string } | undefined;
             const confirmed = user?.email ?? newEmail.trim().toLowerCase();
             setEmail(confirmed);
-            setNotice(`Done. You'll now sign in with ${confirmed}.`);
+            setNotice(`Done. You'll now sign in with ${confirmed}. Other devices have been signed out.`);
             setNewEmail("");
+            setCurrentPassword("");
             setStep("view");
             router.refresh();
           }}

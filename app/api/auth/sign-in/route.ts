@@ -1,6 +1,6 @@
 import { moveGuestCartToAccount } from "@/app/lib/cart";
 import { isDatabaseUnavailable, requireDatabase } from "@/app/lib/db";
-import { readJsonBody, tooManyRequests, unavailableResponse, waitText } from "@/app/lib/http";
+import { crossSiteResponse, fromAnotherSite, readJsonBody, tooManyRequests, unavailableResponse, waitText } from "@/app/lib/http";
 import { normalizeEmail } from "@/app/lib/login-code";
 import { verifyPassword } from "@/app/lib/password";
 import { PASSWORD_MAX } from "@/app/lib/password-rules";
@@ -12,6 +12,7 @@ import { UserModel, toPublicUser } from "@/app/models/user";
 // account that has no password yet all get the same answer, in the same time, so this never says
 // whether an address has an account. Limited per device, and per email address for wrong passwords.
 export async function POST(request: Request) {
+  if (fromAnotherSite(request.headers)) return crossSiteResponse();
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 

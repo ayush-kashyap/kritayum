@@ -80,6 +80,10 @@ export async function takeStock(pieces: StockPiece[], { force = false }: { force
 export const stockRecord = (pieces: StockPiece[]) =>
   pieces.length > 0 ? pieces.map(({ productId, size, quantity }) => ({ product: productId, size, quantity })) : undefined;
 
+// Whether an order cancelled from this status was already with the courier: then its pieces go back
+// to the stock only once the parcel is back with the shop
+export const parcelWasOut = (status: string) => status === "shipped" || status === "out-for-delivery";
+
 // Gives back what a cancelled order took, once however often it's called. Returns the products
 // whose stock changed.
 export async function giveBackOrderStock(orderId: Types.ObjectId) {

@@ -8,6 +8,7 @@ import { EmailLink, PolicyList, PolicyNote, PolicyPage, PolicySection, policyLin
 export const metadata: Metadata = {
   title: "Terms of use | Kritayum",
   description: "The terms for using kritayum.in and buying from Kritayum: accounts, prices, orders, payments, coupons and custom prints.",
+  alternates: { canonical: "/policies/terms" },
 };
 
 const SECTIONS = [

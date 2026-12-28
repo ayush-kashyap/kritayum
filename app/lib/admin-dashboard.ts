@@ -3,7 +3,7 @@ import { superAdminEmails } from "@/app/lib/admin-access";
 import { countAdminOrders, listAdminOrders } from "@/app/lib/admin-orders";
 import { requireDatabase } from "@/app/lib/db";
 import { LOW_STOCK } from "@/app/lib/stock";
-import { EMPTY_STORE_DETAILS, type StoreDetails } from "@/app/lib/store-details";
+import { EMPTY_STORE_DETAILS, missingLaunchDetails, type StoreDetails } from "@/app/lib/store-details";
 import { getShopSettings } from "@/app/lib/shop-settings";
 import { CategoryModel } from "@/app/models/category";
 import { OrderModel } from "@/app/models/order";
@@ -65,7 +65,8 @@ export async function ordersDashboard() {
             {
               $group: {
                 _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "Asia/Kolkata" } },
-                revenue: { $sum: "$total" },
+                // Less what returns refund, paid or still due
+                revenue: { $sum: { $subtract: ["$total", { $sum: "$requests.refund.amount" }] } },
                 orders: { $sum: 1 },
               },
             },
@@ -184,13 +185,13 @@ export async function teamSummary() {
   return { people: emails.length, waiting: emails.length - ready };
 }
 
-// The store details that are still empty (receipts, labels and the policy pages use them), for roles
-// with Settings
+// The store details that are still empty (receipts, labels and the policy pages use them), and how
+// many of those are ones to fill in before launch, for roles with Settings
 export async function emptyStoreDetails() {
   const settings = await getShopSettings();
   const fields = Object.keys(EMPTY_STORE_DETAILS) as (keyof StoreDetails)[];
   const empty = fields.filter((field) => settings[field] === "" || settings[field] === null);
-  return { empty: empty.length, of: fields.length };
+  return { empty: empty.length, of: fields.length, launch: missingLaunchDetails(settings).length };
 }
 
 // How many categories the menu has, and how many are hidden; none saved means the shop still uses the

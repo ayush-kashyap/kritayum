@@ -8,6 +8,7 @@ import { findReceiptOrders, isReceiptStatus, MAX_RECEIPTS, readReceiptNumbers, t
 import { ORDER_STATUS_NAMES } from "@/app/lib/order-rules";
 import { canUse } from "@/app/lib/staff-roles";
 import { AdminUnavailable, BackLink } from "../../admin-ui";
+import MarkPacked from "./mark-packed";
 import PrintButton from "./print-button";
 import { DeliveryReceipt, ParcelLabel } from "./receipt";
 
@@ -78,6 +79,7 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
   const site = siteName();
   const missing = numbers.length - orders.length;
   const what = status ? `${ORDER_STATUS_NAMES[status]} orders` : orders.length === 1 ? `order ${orders[0].number}` : "the chosen orders";
+  const toPack = orders.filter((order) => order.status === "placed").map((order) => order.number);
 
   return (
     <>
@@ -89,7 +91,12 @@ async function Receipts({ searchParams }: { searchParams: PageProps<"/v1/admin/o
             <h1 className="text-3xl font-bold text-brand">{orders.length === 1 ? "Delivery receipt" : `${orders.length} delivery receipts`}</h1>
             <p className="mt-1 text-muted-foreground">For {what}.</p>
           </div>
-          {orders.length > 0 && <PrintButton label={orders.length === 1 ? "Print" : `Print ${orders.length}`} />}
+          {orders.length > 0 && (
+            <div className="flex flex-wrap items-start gap-3">
+              {toPack.length > 0 && <MarkPacked numbers={toPack} />}
+              <PrintButton label={orders.length === 1 ? "Print" : `Print ${orders.length}`} />
+            </div>
+          )}
         </div>
 
         <nav aria-label="Paper" className="mt-5 flex flex-wrap gap-2">

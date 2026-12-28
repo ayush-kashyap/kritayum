@@ -15,7 +15,15 @@ import {
 } from "@/app/components/forms/styles";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
 import { formatRupees } from "@/app/lib/cart-rules";
-import { ORDER_STATUS_NAMES, ORDER_STEPS, type OrderStep, type PaymentMethod } from "@/app/lib/order-rules";
+import {
+  ORDER_STATUS_NAMES,
+  ORDER_STEPS,
+  REQUEST_NOTE_MAX,
+  type OrderStep,
+  type PaymentMethod,
+  type RequestKind,
+  type RequestStatus,
+} from "@/app/lib/order-rules";
 import { readShipmentInput, SHIPMENT_MAX, type Shipment } from "@/app/lib/shipment";
 import ShipmentDetails from "@/app/(shop)/account/orders/shipment-details";
 
@@ -117,6 +125,8 @@ export function StatusControl({ number, status, shipment }: { number: string; st
   const { pending, refresh } = useRefreshing();
   const [to, setTo] = useState<OrderStep>(status);
   const [confirming, setConfirming] = useState(false);
+  // Delivered emails the customer and starts their return window, so it's asked once more
+  const [confirmingDelivered, setConfirmingDelivered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [courier, setCourier] = useState<CourierDraft>(() => courierDraft(shipment));
@@ -158,7 +168,8 @@ export function StatusControl({ number, status, shipment }: { number: string; st
     event.preventDefault();
     if (to === status) return;
     if (goingBack) setConfirming(true);
-    else void save();
+    else if (to === "delivered" && !confirmingDelivered) setConfirmingDelivered(true);
+    else void save().then((saved) => saved && setConfirmingDelivered(false));
   }
 
   const working = busy || pending;
@@ -175,6 +186,7 @@ export function StatusControl({ number, status, shipment }: { number: string; st
             onChange={(event) => {
               setTo(event.target.value as OrderStep);
               setError(null);
+              setConfirmingDelivered(false);
             }}
           >
             {ORDER_STEPS.map((step) => (
@@ -186,7 +198,7 @@ export function StatusControl({ number, status, shipment }: { number: string; st
           </Select>
         </div>
         <button type="submit" className={primaryButtonClass} disabled={working || to === status}>
-          {working ? "Saving…" : goingBack ? "Move back…" : "Save status"}
+          {working ? "Saving…" : goingBack ? "Move back…" : confirmingDelivered ? "Yes, delivered" : "Save status"}
         </button>
       </div>
       {shipping && (
@@ -205,7 +217,9 @@ export function StatusControl({ number, status, shipment }: { number: string; st
         </fieldset>
       )}
       {emailed && (
-        <p className="mt-3 text-sm font-bold text-brand">The customer gets an email.</p>
+        <p role={confirmingDelivered ? "alert" : undefined} className="mt-3 text-sm font-bold text-brand">
+          {confirmingDelivered ? "Delivered? The customer gets an email and their return window starts." : "The customer gets an email."}
+        </p>
       )}
       {error && !confirming && (
         <p role="alert" className="mt-2 text-sm text-destructive">
@@ -413,17 +427,22 @@ function CancelDialog({ number, status, paymentMethod, total, onClose }: {
   );
 }
 
-// Notes that the refund was paid back, after asking once more
-export function MarkRefunded({ number, amount }: { number: string; amount: number }) {
+// Pays a cancelled order's refund, after asking once more
+export function MarkRefunded({ number, amount, online }: { number: string; amount: number; online: boolean }) {
+  return <PayRefund amount={amount} online={online} send={(via) => sendJson(`/api/admin/orders/${number}/refund`, "POST", { via })} />;
+}
+
+// Paying a refund: through Razorpay for an order paid online, or noted as sent some other way
+function PayRefund({ amount, online, send }: { amount: number; online: boolean; send: (via: "razorpay" | "manual") => ReturnType<typeof sendJson> }) {
   const { pending, refresh } = useRefreshing();
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<"razorpay" | "manual" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function confirm() {
+  async function confirm(via: "razorpay" | "manual") {
     setBusy(true);
     setError(null);
-    const { status, data } = await sendJson(`/api/admin/orders/${number}/refund`, "POST");
+    const { status, data } = await send(via);
     setBusy(false);
     if (status === 200) return refresh();
     setError(data.error ?? GENERIC_ERROR);
@@ -435,24 +454,227 @@ export function MarkRefunded({ number, amount }: { number: string; amount: numbe
     <div className="mt-4">
       {confirming ? (
         <div className="rounded-xl border p-4">
-          <p className="text-sm">Have you sent {formatRupees(amount)} back to the customer?</p>
+          <p className="text-sm">
+            {confirming === "razorpay"
+              ? `Send ${formatRupees(amount)} back through Razorpay?`
+              : `Have you sent ${formatRupees(amount)} back to the customer?`}
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className={`${primaryButtonClass} h-10 px-4 text-sm`} disabled={working} onClick={() => void confirm()}>
-              {working ? "Saving…" : "Yes, mark refunded"}
+            <button type="button" className={`${primaryButtonClass} h-10 px-4 text-sm`} disabled={working} onClick={() => void confirm(confirming)}>
+              {working ? "Saving…" : confirming === "razorpay" ? "Yes, refund" : "Yes, mark refunded"}
             </button>
-            <button type="button" className={`${secondaryButtonClass} h-10 px-4 text-sm`} onClick={() => setConfirming(false)}>
+            <button type="button" className={`${secondaryButtonClass} h-10 px-4 text-sm`} onClick={() => setConfirming(null)}>
               Not yet
             </button>
           </div>
         </div>
       ) : (
-        <button type="button" className={`${secondaryButtonClass} h-10 w-full px-4 text-sm`} onClick={() => setConfirming(true)}>
-          Mark refunded
-        </button>
+        <div className="flex flex-col gap-2">
+          {online && (
+            <button type="button" className={`${primaryButtonClass} h-10 w-full px-4 text-sm`} onClick={() => setConfirming("razorpay")}>
+              Refund through Razorpay
+            </button>
+          )}
+          <button type="button" className={`${secondaryButtonClass} h-10 w-full px-4 text-sm`} onClick={() => setConfirming("manual")}>
+            {online ? "Sent another way" : "Mark refunded"}
+          </button>
+        </div>
       )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+type RequestMove = "approve" | "decline" | "complete";
+
+// A return or replacement request's next steps: approve or decline it, then complete it once the
+// piece is back (a return, with its refund) or the new one is sent. The customer is emailed each time.
+export function RequestActions({ number, item, kind, status, refundCap, refundDue, online }: {
+  number: string;
+  item: { productId: string; size: string; design: string | null };
+  kind: RequestKind;
+  status: RequestStatus;
+  // The most a return can refund, in rupees
+  refundCap: number;
+  // A completed return's refund still to pay, in rupees
+  refundDue: number | null;
+  online: boolean;
+}) {
+  const id = useId();
+  const { pending, refresh } = useRefreshing();
+  const [move, setMove] = useState<RequestMove | null>(null);
+  const [note, setNote] = useState("");
+  const [refund, setRefund] = useState(String(refundCap));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = (body: object) => sendJson(`/api/admin/orders/${number}/requests`, "POST", { ...item, ...body });
+
+  if (refundDue !== null) {
+    return <PayRefund amount={refundDue} online={online} send={(via) => send({ action: "refund", via })} />;
+  }
+  if (status === "declined" || status === "completed") return null;
+
+  const refunding = move === "complete" && kind === "return";
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!move) return;
+    const amount = Number(refund);
+    if (refunding && (!Number.isInteger(amount) || amount < 0 || amount > refundCap)) {
+      setError(`Enter 0 to ${formatRupees(refundCap)}.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const { status: code, data } = await send({ action: move, note: note.trim(), ...(refunding ? { refund: amount } : {}) });
+    setBusy(false);
+    if (code === 200) {
+      setMove(null);
+      return refresh();
+    }
+    setError(data.error ?? GENERIC_ERROR);
+    if (code === 409) refresh();
+  }
+
+  const working = busy || pending;
+  const doneLabel = kind === "return" ? "Mark returned" : "Mark replacement sent";
+  const moveLabels: Record<RequestMove, string> = { approve: "Approve", decline: "Decline", complete: doneLabel };
+  if (!move) {
+    return (
+      <div className="mt-3 flex flex-wrap gap-2">
+        {status === "requested" ? (
+          <button type="button" className={`${primaryButtonClass} h-9 px-3 text-sm`} onClick={() => setMove("approve")}>
+            Approve
+          </button>
+        ) : (
+          <button type="button" className={`${primaryButtonClass} h-9 px-3 text-sm`} onClick={() => setMove("complete")}>
+            {doneLabel}
+          </button>
+        )}
+        <button type="button" className={`${secondaryButtonClass} h-9 px-3 text-sm`} onClick={() => setMove("decline")}>
+          Decline
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="mt-3 rounded-xl border bg-card p-4">
+      <p className="font-bold">{moveLabels[move]}</p>
+      {refunding && (
+        <div className="mt-3">
+          <label className={labelClass} htmlFor={`${id}-refund`}>
+            Refund (₹)
+          </label>
+          <input
+            id={`${id}-refund`}
+            className={inputClass}
+            inputMode="numeric"
+            value={refund}
+            onChange={(event) => setRefund(event.target.value.replace(/\D/g, ""))}
+            aria-describedby={`${id}-refund-hint`}
+          />
+          <p id={`${id}-refund-hint`} className={hintClass}>
+            Up to {formatRupees(refundCap)}.
+          </p>
+        </div>
+      )}
+      <div className="mt-3">
+        <label className={labelClass} htmlFor={`${id}-note`}>
+          Note for the customer <span className="font-normal text-muted-foreground">(optional)</span>
+        </label>
+        <textarea
+          id={`${id}-note`}
+          className={`${inputClass} h-auto min-h-20 py-3`}
+          maxLength={REQUEST_NOTE_MAX}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </div>
+      <p className="mt-2 text-sm font-bold text-brand">The customer gets an email.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="submit" className={`${move === "decline" ? dangerButtonClass : primaryButtonClass} h-10 px-4 text-sm`} disabled={working}>
+          {working ? "Saving…" : moveLabels[move]}
+        </button>
+        <button
+          type="button"
+          className={`${secondaryButtonClass} h-10 px-4 text-sm`}
+          onClick={() => {
+            setMove(null);
+            setError(null);
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+// A cancelled order's parcel coming back from the courier: noting it's here puts its pieces back in stock
+export function ParcelReceived({ number }: { number: string }) {
+  const { pending, refresh } = useRefreshing();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function receive() {
+    setBusy(true);
+    setError(null);
+    const { status, data } = await sendJson(`/api/admin/orders/${number}/parcel`, "POST");
+    setBusy(false);
+    if (status === 200) return refresh();
+    setError(data.error ?? GENERIC_ERROR);
+    if (status === 409) refresh();
+  }
+
+  return (
+    <div className="mt-5 rounded-xl border border-primary/30 p-4">
+      <p className="font-bold">Parcel on its way back</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">Its stock returns when you receive it.</p>
+      <button type="button" className={`${primaryButtonClass} mt-3 h-10 px-4 text-sm`} disabled={busy || pending} onClick={() => void receive()}>
+        {busy || pending ? "Saving…" : "Parcel received"}
+      </button>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// Asks Razorpay whether an unpaid order was paid after all, for a customer who says money left their account
+export function CheckPayment({ number }: { number: string }) {
+  const { pending, refresh } = useRefreshing();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+
+  async function check() {
+    setBusy(true);
+    setMessage(null);
+    const { status, data } = await sendJson<{ status: "paid" | "unpaid" }>(`/api/admin/orders/${number}/payment`, "POST");
+    setBusy(false);
+    if (status === 200 && data.status === "paid") return refresh();
+    if (status === 200) setMessage({ text: "Not paid.", error: false });
+    else setMessage({ text: data.error ?? GENERIC_ERROR, error: true });
+    if (status === 409) refresh();
+  }
+
+  return (
+    <div>
+      <button type="button" className={`${primaryButtonClass} h-10 px-4 text-sm`} disabled={busy || pending} onClick={() => void check()}>
+        {busy || pending ? "Checking…" : "Check with Razorpay"}
+      </button>
+      {message && (
+        <p role={message.error ? "alert" : "status"} className={`mt-2 text-sm ${message.error ? "text-destructive" : "font-bold"}`}>
+          {message.text}
         </p>
       )}
     </div>

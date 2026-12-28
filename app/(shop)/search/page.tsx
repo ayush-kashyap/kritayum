@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ChevronDown, SearchX } from "lucide-react";
 import ProductCard from "@/app/components/product-card";
 import { getCategoryTree } from "@/app/lib/categories";
+import { menuTopItems } from "@/app/lib/category-tree";
 import { SEARCH_MAX_PAGES, SEARCH_PAGE_SIZE, searchProducts, type SearchFacet } from "@/app/lib/product-search";
 import { getHomeProducts } from "@/app/lib/products";
 import { isSearchSort, SEARCH_SORTS, tidyQuery, type SearchSort as Sort } from "@/app/lib/search-terms";
@@ -156,9 +157,9 @@ async function Results({ search }: { search: Search }) {
   );
 }
 
-// The shop's departments, as somewhere to go instead
+// The shop's departments, as the menu shows them, as somewhere to go instead
 async function Departments({ title }: { title: string }) {
-  const tree = await getCategoryTree();
+  const tree = menuTopItems(await getCategoryTree());
   return (
     <section aria-labelledby="search-departments" className="mt-10">
       <h2 id="search-departments" className="text-sm font-bold tracking-[0.15em] text-brand uppercase">

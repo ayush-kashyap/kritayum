@@ -168,6 +168,9 @@ export async function requestReturn(user: AccountUser, number: string, input: Re
       newSize: input.newSize,
       status: request.status,
       requestedAt: request.requestedAt.toISOString(),
+      note: "",
+      updatedAt: null,
+      refund: null,
     },
   };
 }

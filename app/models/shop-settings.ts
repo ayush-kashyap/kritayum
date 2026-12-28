@@ -1,7 +1,7 @@
 import "server-only";
 import { deleteModel, Schema, model, models, type InferSchemaType } from "mongoose";
 import { DEFAULT_CANCELLATION_CHARGE, MAX_CANCELLATION_CHARGE } from "@/app/lib/order-rules";
-import { GSTIN, isStorePhone, MAX_STORE_DAYS, STORE_TEXT_MAX } from "@/app/lib/store-details";
+import { GSTIN, isStorePhone, MAX_STORE_DAYS, STORE_EMAIL, STORE_TEXT_MAX } from "@/app/lib/store-details";
 
 // A number of days for the policy pages: whole, 1 to MAX_STORE_DAYS. Left out when not given.
 const storeDays = {
@@ -34,6 +34,8 @@ const shopSettingsSchema = new Schema(
       validate: { validator: isStorePhone, message: "Enter a phone number with 10 to 13 digits" },
     },
     grievanceOfficer: storeText(STORE_TEXT_MAX.grievanceOfficer),
+    grievanceDesignation: storeText(STORE_TEXT_MAX.grievanceDesignation),
+    grievanceEmail: { ...storeText(STORE_TEXT_MAX.grievanceEmail), lowercase: true, match: [STORE_EMAIL, "Enter a full email address"] },
     // How many days an order takes to leave, to arrive after that, and for a refund to be paid
     dispatchDays: storeDays,
     deliveryDaysMin: storeDays,

@@ -20,6 +20,7 @@ import { formatRupees } from "@/app/lib/cart-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { AdminUnavailable, formatDate, formatDateTime, ProductThumb } from "../admin-ui";
 import { Card, Empty, SectionSkeleton, Tile, Unavailable } from "../dashboard";
+import { SendRestockEmails } from "./send-restock-emails";
 
 export const metadata: Metadata = { title: "Insights" };
 
@@ -329,8 +330,8 @@ async function RestockSection() {
           <Empty>Nobody is waiting.</Empty>
         ) : (
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[40rem] text-left">
-              <caption className="sr-only">The sold-out sizes customers are waiting for, most wanted first</caption>
+            <table className="w-full min-w-[48rem] text-left">
+              <caption className="sr-only">The sizes customers are waiting for, most wanted first</caption>
               <thead className="border-b text-xs tracking-wider text-muted-foreground uppercase">
                 <tr>
                   <th scope="col" className={th}>
@@ -347,6 +348,9 @@ async function RestockSection() {
                   </th>
                   <th scope="col" className={th}>
                     Stock now
+                  </th>
+                  <th scope="col" className={th}>
+                    <span className="sr-only">Email</span>
                   </th>
                 </tr>
               </thead>
@@ -366,13 +370,18 @@ async function RestockSection() {
                     <td className="px-4 py-3 font-bold">{row.size}</td>
                     <td className="px-4 py-3 text-right font-bold">{row.waiting}</td>
                     <td className="px-4 py-3 whitespace-nowrap">{formatDate(row.since)}</td>
-                    <td className="px-4 py-3">
-                      {row.left === null || row.left > 0 ? (
-                        <span className="text-muted-foreground">
-                          {row.left === null ? "Not counted" : `${row.left} left`}: emails go on next save
-                        </span>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {row.left === null ? (
+                        <span className="text-muted-foreground">Not counted</span>
+                      ) : row.left > 0 ? (
+                        `${row.left} left`
                       ) : (
                         <span className="font-bold">Sold out</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {row.visible && (row.left === null || row.left > 0) && (
+                        <SendRestockEmails productId={row.productId} name={row.name} size={row.size} waiting={row.waiting} />
                       )}
                     </td>
                   </tr>

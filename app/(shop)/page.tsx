@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
@@ -6,15 +7,24 @@ import banner2 from "@/app/assets/banner2.png";
 import banner3 from "@/app/assets/banner3.png";
 import { AdminEditLink } from "@/app/components/admin-edit";
 import BannerCarousel, { type Banner } from "@/app/components/banner-carousel";
+import JsonLd from "@/app/components/json-ld";
 import ProductCard from "@/app/components/product-card";
 import { adminMenuPath } from "@/app/lib/admin-links";
 import { getCategoryTree } from "@/app/lib/categories";
 import type { ProductCardView } from "@/app/lib/product-view";
 import { getHomeProducts } from "@/app/lib/products";
+import { homeJsonLd } from "@/app/lib/seo";
 import { Loading, Skeleton } from "./account/account-ui";
 
 // The home page. The offers are pictures in app/assets; the categories and products come from
 // the database, so what's added there shows here by itself (see app/lib/products.ts).
+
+export const metadata: Metadata = {
+  title: "Kritayum | Clothing and custom prints online in India",
+  description:
+    "Shop clothing online in India at Kritayum, and T-shirts and apparel printed on demand with your own design. Cash on delivery across India.",
+  alternates: { canonical: "/" },
+};
 
 const BANNERS: Banner[] = [
   { image: banner1, alt: "Free delivery on your first order. No minimum order required." },
@@ -28,6 +38,8 @@ const BANNERS: Banner[] = [
 export default function Home() {
   return (
     <main className="mx-auto w-full max-w-7xl px-4 pt-4 pb-16 sm:pt-6">
+      {/* The shop and its search, for search engines */}
+      <JsonLd data={homeJsonLd()} />
       <h1 className="sr-only">Kritayum</h1>
       <BannerCarousel banners={BANNERS} label="Offers" />
 
@@ -127,7 +139,13 @@ async function ProductSections() {
   return (
     <>
       <Section id="new-arrivals" title="New arrivals" subtitle="The latest additions to Kritayum">
-        <ProductGrid products={products.newArrivals} />
+        {products.newArrivals.length > 0 ? (
+          <ProductGrid products={products.newArrivals} />
+        ) : (
+          <p className="rounded-2xl border border-dashed border-border px-6 py-10 text-center text-muted-foreground">
+            Nothing here yet. Check back soon.
+          </p>
+        )}
       </Section>
       {products.onSale.length > 0 && (
         <Section id="on-sale" title="On sale" subtitle="The biggest savings right now">

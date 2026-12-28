@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import AuthShell from "@/app/components/auth-shell";
 import { safeReturnPath } from "@/app/lib/return-path";
@@ -16,6 +17,8 @@ export const metadata: Metadata = {
 // straight away instead of seeing the form first
 export const instant = false;
 
+const policyLink = "text-brand underline underline-offset-4 hover:opacity-80";
+
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const returnPath = safeReturnPath((await searchParams).next);
   if (await isSignedIn()) redirect(returnPath);
@@ -23,6 +26,17 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <AuthShell back={{ href: returnPath, label: "Back to shop" }}>
       <LoginForm returnPath={returnPath} />
+      <p className="mt-8 text-center text-sm text-foreground/70">
+        By continuing you agree to our{" "}
+        <Link href="/policies/terms" className={policyLink}>
+          Terms
+        </Link>{" "}
+        and{" "}
+        <Link href="/policies/privacy" className={policyLink}>
+          Privacy policy
+        </Link>
+        .
+      </p>
     </AuthShell>
   );
 }

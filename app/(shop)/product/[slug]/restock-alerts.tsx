@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Bell, BellRing } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
@@ -13,22 +13,31 @@ const chipClass =
 
 // "Notify me" for a product's sold-out sizes: a signed-in customer picks the sizes to be emailed about,
 // once, when they're back. Guests are asked to sign in first. open: shown at once, as when every size
-// is sold out; otherwise a link opens it. What they're waiting for is only asked for once it's open.
+// is sold out; otherwise a link opens it. What they're waiting for is asked for as the page opens.
 export default function RestockAlerts({ productId, sizes, open: startOpen }: { productId: string; sizes: string[]; open: boolean }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(startOpen);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: "done" | "error"; text: string } | null>(null);
   const url = `/api/products/${productId}/restock-alerts`;
 
+  // Asked as the page opens: pieces held for someone's payment that ran out may be back, and then
+  // the page is loaded again to show them
   useEffect(() => {
-    if (!open || waiting) return;
+    if (waiting) return;
     let live = true;
     fetch(url)
-      .then((response) => (response.ok ? (response.json() as Promise<Partial<Waiting>>) : Promise.reject(new Error(String(response.status)))))
+      .then((response) =>
+        response.ok
+          ? (response.json() as Promise<Partial<Waiting> & { stockChanged?: boolean }>)
+          : Promise.reject(new Error(String(response.status))),
+      )
       .then((data) => {
-        if (live) setWaiting({ signedIn: data.signedIn === true, sizes: Array.isArray(data.sizes) ? data.sizes : [] });
+        if (!live) return;
+        setWaiting({ signedIn: data.signedIn === true, sizes: Array.isArray(data.sizes) ? data.sizes : [] });
+        if (data.stockChanged) router.refresh();
       })
       // Unknown: the buttons still work, and signing in is asked for if it's needed
       .catch(() => {
@@ -37,7 +46,7 @@ export default function RestockAlerts({ productId, sizes, open: startOpen }: { p
     return () => {
       live = false;
     };
-  }, [open, waiting, url]);
+  }, [waiting, url, router]);
 
   async function toggle(size: string) {
     if (!waiting || busy) return;

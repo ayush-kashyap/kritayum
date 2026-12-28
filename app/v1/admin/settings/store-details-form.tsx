@@ -23,7 +23,19 @@ type Field = keyof StoreDetails;
 type Values = Record<Field, string>;
 
 // Top to bottom, for focusing the first field with a problem
-const FIELDS: Field[] = ["legalName", "address", "gstin", "phone", "grievanceOfficer", "dispatchDays", "deliveryDaysMin", "deliveryDaysMax", "refundDays"];
+const FIELDS: Field[] = [
+  "legalName",
+  "address",
+  "gstin",
+  "phone",
+  "grievanceOfficer",
+  "grievanceDesignation",
+  "grievanceEmail",
+  "dispatchDays",
+  "deliveryDaysMin",
+  "deliveryDaysMax",
+  "refundDays",
+];
 
 const toValues = (details: StoreDetails): Values =>
   Object.fromEntries(FIELDS.map((field) => [field, details[field] === null ? "" : String(details[field])])) as Values;
@@ -45,6 +57,8 @@ const PAGES: { href: string; title: string; needs: { field: Field; label: string
       { field: "address", label: "address" },
       { field: "phone", label: "phone" },
       { field: "grievanceOfficer", label: "grievance officer" },
+      { field: "grievanceDesignation", label: "officer's designation" },
+      { field: "grievanceEmail", label: "grievance email" },
     ],
   },
   { href: "/policies/shipping", title: "Shipping", needs: [{ field: "dispatchDays", label: "shipping time" }, { field: "deliveryDaysMin", label: "delivery time" }] },
@@ -192,14 +206,17 @@ export default function StoreDetailsForm({
               {textField("gstin", "GST number (GSTIN)", "Leave empty if not registered.", { placeholder: "27AAPFU0939F1ZV", upper: true })}
               {textField("phone", "Customer care phone", null, { placeholder: "+91 98765 43210" })}
             </div>
-            {textField(
-              "grievanceOfficer",
-              "Grievance officer",
-              <>
-                Complaints go to <span className="font-bold">{SUPPORT_EMAIL}</span>.
-              </>,
-              { placeholder: "Full name" },
-            )}
+            {textField("grievanceOfficer", "Grievance officer", null, { placeholder: "Full name" })}
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {textField("grievanceDesignation", "Officer's designation", null, { placeholder: "Director" })}
+              {textField(
+                "grievanceEmail",
+                "Grievance email",
+                <>
+                  Empty shows <span className="font-bold">{SUPPORT_EMAIL}</span> on Contact us.
+                </>,
+              )}
+            </div>
           </div>
         </Section>
 

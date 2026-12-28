@@ -7,6 +7,7 @@ import { PolicyPage } from "./policy-ui";
 export const metadata: Metadata = {
   title: "Policies | Kritayum",
   description: "Kritayum's shipping, cancellation, returns and refund policies, terms of use, privacy policy and contact details.",
+  alternates: { canonical: "/policies" },
 };
 
 export default function PoliciesPage() {

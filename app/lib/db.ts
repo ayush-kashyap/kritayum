@@ -82,8 +82,9 @@ async function attemptConnection(): Promise<void> {
   mongoose.set("bufferTimeoutMS", DATABASE_TIMEOUT_MS);
   try {
     await mongoose.connect(uri, {
-      // The connection string doesn't name a database, so the app's data goes in "kritayum"
-      dbName: "kritayum",
+      // The connection string doesn't name a database: the app's data goes in "kritayum", or in
+      // MONGO_DB_NAME, like a separate database for development
+      dbName: process.env.MONGO_DB_NAME?.trim() || "kritayum",
       serverSelectionTimeoutMS: DATABASE_TIMEOUT_MS,
       heartbeatFrequencyMS: CHECK_EVERY_MS,
       connectTimeoutMS: CHECK_TIMEOUT_MS,

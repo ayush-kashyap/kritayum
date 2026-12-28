@@ -3,8 +3,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import banner from "@/app/assets/landing-page-banner.webp";
-import logo from "@/app/assets/logo.svg";
-import logoCream from "@/app/assets/logo_cream.svg";
+import logo from "@/app/assets/logo.png";
+import logoCream from "@/app/assets/logo_cream.png";
 import ThemeToggle from "@/app/components/theme-toggle";
 
 // The page around the sign-in and create-password forms: a photo beside the form on large screens,
@@ -49,9 +49,10 @@ export default function AuthShell({ back, children }: { back: { href: string; la
         <div className="flex flex-1 flex-col items-center pt-[6vh] pb-8 lg:justify-center lg:py-8">
           <div className="w-full max-w-sm">
             <Link href="/" className="mx-auto mb-10 block w-fit">
-              {/* Lazy loading means only the logo for the current theme is downloaded */}
-              <Image className="h-24 w-auto sm:h-28 dark:hidden" src={logo} alt="Kritayum" />
-              <Image className="hidden h-24 w-auto sm:h-28 dark:block" src={logoCream} alt="Kritayum" />
+              {/* Lazy loading means only the logo for the current theme is downloaded. height is its
+                  largest (sm:h-28), so the files sent are no bigger than that needs. */}
+              <Image className="h-24 w-auto sm:h-28 dark:hidden" src={logo} height={112} alt="Kritayum" />
+              <Image className="hidden h-24 w-auto sm:h-28 dark:block" src={logoCream} height={112} alt="Kritayum" />
             </Link>
             {children}
           </div>

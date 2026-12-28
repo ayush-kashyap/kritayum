@@ -11,6 +11,7 @@ import {
   PAYMENT_METHOD_NAMES,
   REQUEST_KIND_NAMES,
   REQUEST_REASONS,
+  requestTitle,
   type PaymentMethod,
   type RequestKind,
   type RequestReason,
@@ -360,6 +361,57 @@ export function renderRequestEmail({ orderNumber, item, request, returns, name, 
       body,
       footer: replyFooter(supportEmail),
     }),
+    text: `${text}\n`,
+  };
+}
+
+// To the customer when the shop moves their return or replacement request on: approved, declined, or
+// completed (a return refunded, or a replacement sent), with the shop's note
+export function renderRequestUpdateEmail({ orderNumber, item, kind, status, note, refund, name, orderUrl, supportEmail }: {
+  orderNumber: string;
+  item: EmailOrderItem;
+  kind: RequestKind;
+  status: "approved" | "declined" | "completed";
+  note: string;
+  // For a completed return: the money coming back, in rupees
+  refund: number | null;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+}): Rendered {
+  const greeting = firstName(name);
+  const word = kindWord(kind);
+  const heading = `${requestTitle(kind, status)}.`;
+  const subject = `${requestTitle(kind, status)}: ${item.name}, order ${orderNumber}`;
+  const intro =
+    status === "approved"
+      ? `Your ${word} request for ${item.name} from order ${orderNumber} is approved. We'll be in touch about sending it back.`
+      : status === "declined"
+        ? `Your ${word} request for ${item.name} from order ${orderNumber} was declined.`
+        : kind === "return"
+          ? `We've received ${item.name} back from order ${orderNumber}.${refund ? ` ${formatRupees(refund)} is on its way back to you.` : ""}`
+          : `Your replacement for ${item.name} from order ${orderNumber} is on its way.`;
+  const body = [
+    paragraph(`Hello ${escapeHtml(greeting)},`),
+    paragraph(escapeHtml(intro)),
+    note ? `<p style="margin:8px 0 0;${TEXT}"><span style="color:${MUTED};">Note from us:</span> ${escapeHtml(note)}</p>` : "",
+    orderUrl ? `<div style="padding-top:24px;">${button("View your order", orderUrl)}</div>` : "",
+  ].join("\n");
+  const text = [
+    heading,
+    `Hello ${greeting},`,
+    intro,
+    note ? `Note from us: ${note}` : null,
+    orderUrl ? `View your order: ${orderUrl}` : null,
+    "—",
+    `Questions about your order? Reply to this email, or write to ${supportEmail}.`,
+    `© ${new Date().getFullYear()} Kritayum`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return {
+    subject,
+    html: layout({ title: subject, preview: intro, heading, body, footer: replyFooter(supportEmail) }),
     text: `${text}\n`,
   };
 }
@@ -781,6 +833,63 @@ export function renderShopCancelledEmail({ order, name, orderUrl, supportEmail, 
           : null,
     ],
     sections: [itemsSection(order.items)],
+    orderUrl,
+    supportEmail,
+  });
+}
+
+// To the customer who cancelled their order: what they'll be charged or refunded
+export function renderCustomerCancelledEmail({ order, name, orderUrl, supportEmail, charge, refund, refundWithin }: {
+  order: EmailOrder;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+  charge: number;
+  refund: number | null;
+  refundWithin: string | null;
+}): Rendered {
+  return stepEmail({
+    subject: `You cancelled your Kritayum order ${order.number}`,
+    heading: "Your order is cancelled.",
+    greeting: firstName(name),
+    lines: [
+      `You cancelled your order ${order.number}.`,
+      charge > 0 ? `It had already shipped, so a cancellation charge of ${formatRupees(charge)} applies.` : null,
+      refund
+        ? `**We'll refund ${formatRupees(refund)} to the way you paid${refundWithin ? `, usually within ${refundWithin}` : ""}.`
+        : order.paymentMethod === "cod"
+          ? "**It was to be paid on delivery, so there's nothing to pay."
+          : null,
+    ],
+    sections: [itemsSection(order.items)],
+    orderUrl,
+    supportEmail,
+  });
+}
+
+// To the customer when the shop sends a refund: through Razorpay, or some other way. what: the
+// item it's for, for a return.
+export function renderRefundSentEmail({ orderNumber, amount, viaRazorpay, what, name, orderUrl, supportEmail }: {
+  orderNumber: string;
+  amount: number;
+  viaRazorpay: boolean;
+  what: string | null;
+  name: string | null;
+  orderUrl: string | null;
+  supportEmail: string;
+}): Rendered {
+  const forWhat = what ? `for the return of ${what} from order ${orderNumber}` : `for order ${orderNumber}`;
+  return stepEmail({
+    subject: `Your refund for Kritayum order ${orderNumber}`,
+    heading: "Your refund is on its way.",
+    greeting: firstName(name),
+    lines: [
+      viaRazorpay
+        ? `**We've refunded ${formatRupees(amount)} ${forWhat} to the way you paid.`
+        : `**We've sent you ${formatRupees(amount)} ${forWhat}.`,
+      viaRazorpay ? "It can take a few working days to show in your account." : null,
+    ],
+    sections: [],
     orderUrl,
     supportEmail,
   });

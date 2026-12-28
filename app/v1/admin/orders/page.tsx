@@ -32,6 +32,8 @@ const FILTER_NAMES: Record<OrderFilter, string> = {
   cancelled: ORDER_STATUS_NAMES.cancelled,
   requests: "Return requests",
   refunds: "Refunds due",
+  returning: "Coming back",
+  unpaid: "Unpaid",
 };
 
 type ListParams = { search: string; filter: OrderFilter; page: number };

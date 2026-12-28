@@ -4,7 +4,7 @@ import { readCustomisation } from "@/app/lib/custom-print";
 import { readStock, soldOut } from "@/app/lib/stock";
 import { isDatabaseUnavailable, requireDatabase } from "@/app/lib/db";
 import { ProductModel } from "@/app/models/product";
-import { CATEGORY_SLUG } from "./category-tree";
+import { CATEGORY_SLUG, shopListAt } from "./category-tree";
 import { firstPhoto, percentOff, readReturns, showablePhotos, type ProductCardView, type ProductPageView } from "./product-view";
 import { SPEC_FIELDS, specsFrom, type SpecField } from "./product-specs";
 import { SAMPLE_PRODUCTS } from "./sample-products";
@@ -108,8 +108,11 @@ export async function getHomeProducts(): Promise<HomeProducts> {
         .lean<ProductRow[]>(),
       onSaleRows(ON_SALE),
     ]);
-    // No products yet: the samples show until the first one is added
-    if (newest.length === 0) return samplesForHome();
+    // No products yet: the samples show until the first one is added, but never on the live site,
+    // which shows its empty sections instead
+    if (newest.length === 0) {
+      return process.env.NODE_ENV === "production" ? { status: "ok", newArrivals: [], onSale: [] } : samplesForHome();
+    }
     return { status: "ok", newArrivals: newest.map(toCard), onSale: onSale.map(toCard) };
   } catch (error) {
     if (!isDatabaseUnavailable(error)) throw error;
@@ -240,23 +243,15 @@ export async function getRelatedProducts(productId: string, category: string | n
 
 // ---------- Category pages ----------
 
-// The most products a category page shows: 15 full rows of 4
+// How many products a page of a category shows: 15 full rows of 4. "Show more" adds a page at a
+// time, up to CATEGORY_MAX_PAGES.
 export const CATEGORY_PAGE_LIMIT = 60;
-
-// Top items the shop fills itself, as no product can be listed in a top item (see
-// isProductCategory): the built-in menu's Newly Arrived has the newest products, and Sale those
-// whose price is below their MRP. They go by address, so changing either's slug in the menu editor
-// makes it an ordinary category.
-const SHOP_LISTS = { "/newly-arrived": "newest", "/sale": "on-sale" } as const;
-export type ShopList = (typeof SHOP_LISTS)[keyof typeof SHOP_LISTS];
-
-export const shopListAt = (path: string): ShopList | null =>
-  Object.hasOwn(SHOP_LISTS, path) ? SHOP_LISTS[path as keyof typeof SHOP_LISTS] : null;
+export const CATEGORY_MAX_PAGES = 5;
 
 export type CategoryProducts =
   | {
       status: "ok";
-      // The newest first, or on Sale the biggest discount first. At most CATEGORY_PAGE_LIMIT.
+      // The newest first, or on Sale the biggest discount first. The first `pages` pages of them.
       products: ProductCardView[];
       // How many there are in all
       total: number;
@@ -265,24 +260,26 @@ export type CategoryProducts =
 
 // The visible products a category page shows: those listed in the category or anywhere under it
 // (/men takes in /men/topwear/t-shirts, and /men/topwear/t-shirts only its own), or the shop's own
-// list for Newly Arrived and Sale. Cached like the home page's products, and read again at once when
-// PRODUCTS_TAG is revalidated, so a product added, moved or hidden in the admin panel shows straight away.
-export async function getCategoryProducts(path: string): Promise<CategoryProducts> {
+// list for Newly Arrived and Sale. pages is how many pages of them, from the first. Cached like the
+// home page's products, and read again at once when PRODUCTS_TAG is revalidated, so a product added,
+// moved or hidden in the admin panel shows straight away.
+export async function getCategoryProducts(path: string, pages: number): Promise<CategoryProducts> {
   "use cache";
   cacheTag(PRODUCTS_TAG);
   // The same while the database is down, so it's asked again within a minute
   cacheLife("minutes");
+  const limit = Math.min(Math.max(Math.trunc(pages) || 1, 1), CATEGORY_MAX_PAGES) * CATEGORY_PAGE_LIMIT;
   try {
     await requireDatabase();
     const list = shopListAt(path);
     if (list === "on-sale") {
-      const [rows, total] = await Promise.all([onSaleRows(CATEGORY_PAGE_LIMIT), ProductModel.countDocuments(ON_SALE_FILTER)]);
+      const [rows, total] = await Promise.all([onSaleRows(limit), ProductModel.countDocuments(ON_SALE_FILTER)]);
       return { status: "ok", products: rows.map(toCard), total };
     }
     // Anchored at the start, so it uses the category index
     const filter = list === "newest" ? { visible: true } : { visible: true, category: { $regex: `^${escapeRegex(path)}(?:/|$)` } };
     const [rows, total] = await Promise.all([
-      ProductModel.find(filter, CARD_FIELDS).sort({ createdAt: -1, _id: -1 }).limit(CATEGORY_PAGE_LIMIT).lean<ProductRow[]>(),
+      ProductModel.find(filter, CARD_FIELDS).sort({ createdAt: -1, _id: -1 }).limit(limit).lean<ProductRow[]>(),
       ProductModel.countDocuments(filter),
     ]);
     return { status: "ok", products: rows.map(toCard), total };
@@ -308,5 +305,29 @@ export async function productSlugsToPrebuild(): Promise<string[]> {
   } catch (error) {
     if (!isDatabaseUnavailable(error)) throw error;
     return [];
+  }
+}
+
+// The most products the sitemap lists, newest first. A sitemap holds 50,000 addresses at most.
+const SITEMAP_PRODUCTS = 10_000;
+
+// Every visible product's slug and when it last changed, for the sitemap. Cached like the products,
+// so the sitemap costs no database trip; null while the database can't be reached, asked again
+// within a minute.
+export async function productsForSitemap(): Promise<{ slug: string; updatedAt: string | null }[] | null> {
+  "use cache";
+  cacheTag(PRODUCTS_TAG);
+  try {
+    await requireDatabase();
+    const rows = await ProductModel.find({ visible: true }, { slug: 1, updatedAt: 1 })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(SITEMAP_PRODUCTS)
+      .lean<{ slug: string; updatedAt?: Date | null }[]>();
+    cacheLife("hours");
+    return rows.map((row) => ({ slug: row.slug, updatedAt: row.updatedAt ? row.updatedAt.toISOString() : null }));
+  } catch (error) {
+    if (!isDatabaseUnavailable(error)) throw error;
+    cacheLife("minutes");
+    return null;
   }
 }

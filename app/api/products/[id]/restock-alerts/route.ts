@@ -4,16 +4,20 @@ import { readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { accountLimit, LIMITS } from "@/app/lib/rate-limit";
 import { askForRestock, cancelRestock, waitingSizes } from "@/app/lib/restock";
 import { getCurrentUser } from "@/app/lib/session";
+import { releaseExpiredHolds } from "@/app/lib/stock-holds";
 
 // "Notify me" on a product page: emails a signed-in customer once when a sold-out size is back.
 
-// The sizes of this product the visitor is waiting for: { signedIn, sizes }. Guests wait for none.
+// The sizes of this product the visitor is waiting for: { signedIn, sizes, stockChanged }. Guests wait
+// for none. A product page with sold-out sizes asks as it opens, so holds that ran out give their
+// pieces back here too; stockChanged says this product's page should be loaded again.
 export async function GET(_request: Request, ctx: RouteContext<"/api/products/[id]/restock-alerts">) {
   const { id } = await ctx.params;
   try {
+    const stockChanged = (await releaseExpiredHolds({ showStock: true })).includes(id);
     const user = await getCurrentUser();
-    if (!user?.passwordSetAt) return Response.json({ signedIn: false, sizes: [] });
-    return Response.json({ signedIn: true, sizes: await waitingSizes(user._id, id) });
+    if (!user?.passwordSetAt) return Response.json({ signedIn: false, sizes: [], stockChanged });
+    return Response.json({ signedIn: true, sizes: await waitingSizes(user._id, id), stockChanged });
   } catch (error) {
     if (isDatabaseUnavailable(error)) return unavailableResponse("Try again in a few minutes.");
     throw error;

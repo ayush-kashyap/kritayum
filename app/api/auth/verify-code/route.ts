@@ -2,7 +2,7 @@ import { Error as MongooseError, type Types } from "mongoose";
 import { moveGuestCartToAccount } from "@/app/lib/cart";
 import { isDatabaseUnavailable, isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
 import { renderNewCustomerAlertEmail } from "@/app/lib/emails/order-email";
-import { codeProblemResponse, readJsonBody, unavailableResponse } from "@/app/lib/http";
+import { codeProblemResponse, crossSiteResponse, fromAnotherSite, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { checkLoginCode, normalizeEmail, consumeLoginCode } from "@/app/lib/login-code";
 import { hashPassword } from "@/app/lib/password";
 import { passwordProblem } from "@/app/lib/password-rules";
@@ -37,6 +37,7 @@ const invalid = (fields: Record<string, string>) =>
 // The code stays valid between the two calls. Limited per device and per email address in
 // checkLoginCode (5 tries in half an hour), so codes can't be guessed.
 export async function POST(request: Request) {
+  if (fromAnotherSite(request.headers)) return crossSiteResponse();
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 

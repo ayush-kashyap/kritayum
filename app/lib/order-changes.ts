@@ -7,8 +7,7 @@ import { emailCancellationLater } from "@/app/lib/order-emails";
 import { canChangeAddress, cancellationFor, isCancelReason, type CancelReason, type PlacedStatus } from "@/app/lib/order-rules";
 import { PLACED } from "@/app/lib/orders";
 import { getShopSettings } from "@/app/lib/shop-settings";
-import { emailBackInStockLater } from "@/app/lib/restock";
-import { giveBackOrderStock, showStockNow } from "@/app/lib/stock-moves";
+import { giveBackOrderStock, parcelWasOut, showStockNow } from "@/app/lib/stock-moves";
 import { OrderModel, type Order } from "@/app/models/order";
 import { UserModel } from "@/app/models/user";
 
@@ -50,16 +49,16 @@ export async function cancelOrder(user: AccountUser, number: string, { expectedC
   const refundAmount = order.payment.method === "online" ? order.total - rule.charge : 0;
   const cancellation = { at: new Date(), by: "customer" as const, reason: reason ?? undefined, charge: rule.charge, statusBefore: order.status };
   const refund = refundAmount > 0 ? { amount: refundAmount, status: "due" as const } : undefined;
+  // Already with the courier: its pieces go back once the parcel is back with the shop
+  const parcelOut = parcelWasOut(order.status);
   // Only if the shop didn't move it on at the same moment
   const saved = await OrderModel.updateOne(
     { _id: order._id, status: order.status },
-    { $set: { status: "cancelled", cancellation, ...(refund ? { refund } : {}) } },
+    { $set: { status: "cancelled", cancellation, ...(refund ? { refund } : {}), ...(parcelOut ? { awaitingParcelBack: true } : {}) } },
   );
   if (saved.modifiedCount === 0) return problem(409, "status-changed", "This order changed just now. Check it and try again.");
-  // What it took from the stock goes back, and whoever was waiting for those sizes hears they're back
-  const restocked = await giveBackOrderStock(order._id);
-  showStockNow(restocked);
-  await emailBackInStockLater(restocked);
+  // What it took from the stock goes back, unless it's still with the courier
+  if (!parcelOut) showStockNow(await giveBackOrderStock(order._id));
   await emailCancellationLater({ order, cancellation, refund: refund ?? null, customer: { name: user.name, email: user.email } });
   return { result: "done", value: { charge: rule.charge, refund: refundAmount } } as const;
 }

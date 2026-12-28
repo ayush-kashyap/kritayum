@@ -1,5 +1,5 @@
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { codeNotSentResponse, codeSentResponse, readJsonBody, unavailableResponse } from "@/app/lib/http";
+import { codeNotSentResponse, codeSentResponse, crossSiteResponse, fromAnotherSite, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { CODE_VALID_MINUTES, normalizeEmail, sendLoginCode } from "@/app/lib/login-code";
 import { limitKeys } from "@/app/lib/rate-limit";
 
@@ -10,6 +10,7 @@ import { limitKeys } from "@/app/lib/rate-limit";
 // Limited per device and per email address: 3 codes in 5 minutes and 6 a day, with a wait that
 // doubles with every resend (see sendLoginCode).
 export async function POST(request: Request) {
+  if (fromAnotherSite(request.headers)) return crossSiteResponse();
   const body = await readJsonBody(request);
   if (body instanceof Response) return body;
 

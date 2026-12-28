@@ -9,6 +9,7 @@ import { EmailLink, PolicyList, PolicyNote, PolicyPage, PolicySection, policyLin
 export const metadata: Metadata = {
   title: "Shipping and delivery | Kritayum",
   description: "Where Kritayum delivers, what shipping costs, cash on delivery, and how to follow your order.",
+  alternates: { canonical: "/policies/shipping" },
 };
 
 const SECTIONS = [

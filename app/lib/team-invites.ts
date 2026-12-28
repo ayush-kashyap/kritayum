@@ -54,7 +54,8 @@ function freshToken() {
 // admin viewing the panel as Manager
 export const actorRole = (actor: Staff) => (actor.role === actor.realRole ? actor.role : `${actor.realRole}:${actor.role}`);
 
-const personText = (name: string | null | undefined, email: string) => (name?.trim() ? `${name.trim()} (${email})` : email);
+// Who sent an invitation, as the invitee sees it: a name, never an address
+const inviterName = (name: string | null | undefined) => name?.trim() || "the Kritayum team";
 
 const dayText = (at: Date) =>
   new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(at);
@@ -83,8 +84,7 @@ async function emailInvite(invite: InviteRecord, token: string) {
       name: account?.name ?? null,
       email: invite.email,
       roleLabel: ROLES[invite.role].label,
-      roleDescription: ROLES[invite.role].description,
-      invitedBy: personText(invite.invitedByName, invite.invitedBy),
+      invitedBy: inviterName(invite.invitedByName),
       codeLength: CODE_LENGTH,
       codeMinutes: CODE_MINUTES,
       acceptUrl: `${origin}/team-invite/${token}`,
@@ -92,7 +92,7 @@ async function emailInvite(invite: InviteRecord, token: string) {
       supportEmail: SUPPORT_EMAIL,
     });
     const from = senderAddress() ?? `Kritayum <${SUPPORT_EMAIL}>`;
-    await sendEmail({ from, to: invite.email, replyTo: invite.invitedBy, ...email }, `team-invite-${sha256(token).slice(0, 32)}`);
+    await sendEmail({ from, to: invite.email, replyTo: SUPPORT_EMAIL, ...email }, `team-invite-${sha256(token).slice(0, 32)}`);
     await StaffInviteModel.updateOne({ _id: invite._id }, { $set: { emailedAt: new Date() } });
     return true;
   } catch (error) {
@@ -283,7 +283,7 @@ export async function inviteForToken(token: string): Promise<InviteView | null> 
     email: invite.email,
     role: invite.role,
     from: isGrantableRole(invite.from) ? invite.from : null,
-    invitedBy: personText(invite.invitedByName, invite.invitedBy),
+    invitedBy: inviterName(invite.invitedByName),
     linkUntil: dayText(invite.tokenExpiresAt),
   };
 }
@@ -301,7 +301,7 @@ export async function acceptInvite(user: { _id: unknown; email: string }, token:
   if (!invite || invite.tokenExpiresAt <= now || !isGrantableRole(invite.role)) {
     return errorResponse(404, "This invitation isn't valid any more, so ask for a new one.", "not-found");
   }
-  const inviter = personText(invite.invitedByName, invite.invitedBy);
+  const inviter = inviterName(invite.invitedByName);
   if (invite.email !== user.email) {
     return errorResponse(403, `Sign in as ${invite.email} to accept this invitation.`, "wrong-account");
   }
@@ -334,7 +334,7 @@ export async function acceptInvite(user: { _id: unknown; email: string }, token:
   const inviterRole = await staffRoleFor(invite.invitedBy);
   if (!inviterRole || !rolesGivenBy(inviterRole).includes(role) || (from && !canManage(inviterRole, from))) {
     await StaffInviteModel.deleteOne({ _id: invite._id });
-    return errorResponse(409, `${inviter} can't give this role any more, so the invitation has been called off.`, "inviter-cant");
+    return errorResponse(409, "Whoever invited you can't give this role any more, so the invitation has been called off.", "inviter-cant");
   }
 
   const outcome = await StaffMemberModel.db.transaction(async (session) => {

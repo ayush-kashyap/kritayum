@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { Shirt } from "lucide-react";
-import { ORDER_STATUS_NAMES, type OrderView, type PlacedStatus } from "@/app/lib/order-rules";
+import { ORDER_STATUS_NAMES, type OrderStatus, type OrderView } from "@/app/lib/order-rules";
 
 // A product's photo in an order, or a shirt drawn in its place. Sized by className. self-start: in a
 // flex row, stretching to a taller row would override the 3:4 shape.
@@ -20,7 +20,11 @@ export function OrderItemPhoto({ image, className }: { image: string | null; cla
 export const itemCount = (order: OrderView) => `${order.count} ${order.count === 1 ? "item" : "items"}`;
 
 // Where an order is, as a small label. The shop's admin panel uses it too.
-export function OrderStatusBadge({ status }: { status: PlacedStatus }) {
+export function OrderStatusBadge({ status }: { status: OrderStatus }) {
+  // Only the admin panel shows orders still waiting for payment
+  if (status === "awaiting-payment") {
+    return <span className="inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-muted-foreground">Unpaid</span>;
+  }
   const tone =
     status === "cancelled"
       ? "bg-destructive/10 text-destructive"

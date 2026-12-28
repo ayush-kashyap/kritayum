@@ -1,5 +1,4 @@
 import "server-only";
-import { after } from "next/server";
 import type { Types } from "mongoose";
 import { OBJECT_ID } from "@/app/lib/cart-lines";
 import { isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
@@ -14,16 +13,14 @@ import { RestockRequestModel } from "@/app/models/restock-request";
 import { UserModel } from "@/app/models/user";
 
 // "Notify me": a signed-in customer asks to be emailed when a sold-out size of a product is back.
-// When the shop restocks it in the admin panel, or a cancelled order gives pieces back, everyone who
-// asked for that size is emailed once, through Brevo (mail.ts).
+// Nothing is emailed by itself: the Insights page lists who's waiting, and the shop sends the emails
+// from there once the size is back. Each request is emailed once, through Brevo (mail.ts).
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How long an emailed request is kept, then MongoDB deletes it
 const KEEP_NOTIFIED_DAYS = 30;
 // The most sizes one account can wait for at once
 export const MAX_WAITING = 50;
-// The most emails one restock sends; the rest wait for the next restock of the product
-const EMAILS_AT_ONCE = 200;
 
 // The sizes of a product this customer is waiting for
 export async function waitingSizes(userId: Types.ObjectId, productId: string) {
@@ -78,45 +75,50 @@ export async function cancelRestock(userId: Types.ObjectId, productId: string, s
   await RestockRequestModel.deleteOne({ user: userId, product: productId, size, notifiedAt: { $exists: false } });
 }
 
-// Emails everyone waiting for a size of these products that has pieces again. Each request is
-// emailed once: it's claimed first, so two restocks at the same moment can't both email it, and
-// freed again when the email can't be sent, for the next restock.
-async function emailBackInStock(productIds: string[], origin: string | null) {
-  const ids = [...new Set(productIds)].filter((id) => OBJECT_ID.test(id));
-  if (ids.length === 0) return;
+// The most emails one click sends; the button asks again until everyone waiting has been emailed
+const EMAILS_AT_ONCE = 20;
+
+const problem = (status: number, reason: string, error: string) => Response.json({ error, reason }, { status });
+
+// Emails the customers waiting for a size that's back, when the shop sends them from the Insights
+// page: up to EMAILS_AT_ONCE, oldest request first. Each request is claimed first, so two clicks at
+// the same moment can't both email it, and freed again when its email can't be sent. Answers
+// { sent, waiting }: how many went, and how many still wait.
+export async function sendBackInStock(productId: unknown, size: unknown): Promise<Response> {
+  if (typeof productId !== "string" || !OBJECT_ID.test(productId) || typeof size !== "string") {
+    return problem(400, "invalid", "Choose a product and size.");
+  }
   await requireDatabase();
-  const waiting = await RestockRequestModel.find({ product: { $in: ids }, notifiedAt: { $exists: false } })
-    .sort({ requestedAt: 1 })
-    .limit(EMAILS_AT_ONCE)
-    .lean();
-  if (waiting.length === 0) return;
+  const product = await ProductModel.findById(productId, {
+    name: 1,
+    slug: 1,
+    colour: 1,
+    price: 1,
+    images: 1,
+    sizes: 1,
+    trackStock: 1,
+    stock: 1,
+    visible: 1,
+  }).lean();
+  if (!product?.sizes.includes(size)) return problem(404, "not-found", "This product or size is gone.");
+  if (!product.visible) return problem(409, "hidden", "Show this product in the shop first.");
+  // Pieces left of the size: null when they aren't counted
+  const left = readStock(product, product.sizes)?.[size] ?? null;
+  if (left !== null && left <= 0) return problem(409, "sold-out", `Size ${size} is still sold out.`);
 
-  const products = new Map(
-    (
-      await ProductModel.find(
-        { _id: { $in: [...new Set(waiting.map((request) => String(request.product)))] }, visible: true },
-        { name: 1, slug: 1, colour: 1, price: 1, images: 1, sizes: 1, trackStock: 1, stock: 1 },
-      ).lean()
-    ).map((product) => [String(product._id), product]),
-  );
-  // Pieces left of the size: null when they aren't counted, undefined when it can't be bought now
-  const leftOf = (request: (typeof waiting)[number]) => {
-    const product = products.get(String(request.product));
-    if (!product?.sizes.includes(request.size)) return undefined;
-    const left = readStock(product, product.sizes)?.[request.size] ?? null;
-    return left === null || left > 0 ? left : undefined;
-  };
-  const ready = waiting.filter((request) => leftOf(request) !== undefined);
-  if (ready.length === 0) return;
-
+  const filter = { product: product._id, size, notifiedAt: { $exists: false } };
+  const waiting = await RestockRequestModel.find(filter).sort({ requestedAt: 1 }).limit(EMAILS_AT_ONCE).lean();
   const customers = new Map(
-    (await UserModel.find({ _id: { $in: ready.map((request) => request.user) } }, { name: 1, email: 1 }).lean()).map((user) => [
+    (await UserModel.find({ _id: { $in: waiting.map((request) => request.user) } }, { name: 1, email: 1 }).lean()).map((user) => [
       String(user._id),
       user,
     ]),
   );
+  const origin = await siteOrigin();
   const from = senderAddress() ?? `Kritayum <${SUPPORT_EMAIL}>`;
-  for (const request of ready) {
+  let sent = 0;
+  let failed = false;
+  for (const request of waiting) {
     const customer = customers.get(String(request.user));
     // An account deleted since has no one to write to
     if (!customer?.email) {
@@ -129,11 +131,10 @@ async function emailBackInStock(productIds: string[], origin: string | null) {
       { $set: { notifiedAt: now, purgeAt: new Date(now.getTime() + KEEP_NOTIFIED_DAYS * DAY_MS) } },
     );
     if (claimed.modifiedCount === 0) continue;
-    const product = products.get(String(request.product))!;
     const email = renderBackInStockEmail({
       product: { name: product.name, colour: product.colour ?? null, image: firstPhoto(product.images ?? []), price: product.price },
-      size: request.size,
-      left: leftOf(request) ?? null,
+      size,
+      left,
       name: customer.name ?? null,
       productUrl: origin ? `${origin}${productPath(product.slug)}` : null,
       supportEmail: SUPPORT_EMAIL,
@@ -143,27 +144,23 @@ async function emailBackInStock(productIds: string[], origin: string | null) {
         { from, to: customer.email, replyTo: SUPPORT_EMAIL, ...email },
         `back-in-stock-${String(request._id)}-${request.requestedAt.getTime()}`,
       );
+      sent += 1;
     } catch (error) {
       await RestockRequestModel.updateOne({ _id: request._id }, { $unset: { notifiedAt: "", purgeAt: "" } });
-      console.error(`Couldn't email ${customer.email} that ${product.name} is back in size ${request.size}:`, error);
+      console.error(`Couldn't email ${customer.email} that ${product.name} is back in size ${size}:`, error);
       // The rest would most likely fail the same way, like when the day's sending limit is used up
-      return;
+      failed = true;
+      break;
     }
   }
-}
-
-// Emails, once this response is sent, everyone waiting for a size of these products that's back.
-// Failures are logged; the requests not emailed stay, for the next restock.
-export async function emailBackInStockLater(productIds: string[]) {
-  if (productIds.length === 0) return;
-  const origin = await siteOrigin();
-  after(async () => {
-    try {
-      await emailBackInStock(productIds, origin);
-    } catch (error) {
-      console.error("Couldn't email the customers waiting for a restock:", error);
-    }
-  });
+  const still = await RestockRequestModel.countDocuments(filter);
+  if (failed) {
+    return Response.json(
+      { error: "The email service couldn't send them all. Try again later.", reason: "email-failed", sent, waiting: still },
+      { status: 502 },
+    );
+  }
+  return Response.json({ sent, waiting: still });
 }
 
 // Called when an account is deleted

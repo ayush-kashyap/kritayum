@@ -18,7 +18,6 @@ export function renderTeamEmail({
   name,
   email,
   roleLabel,
-  roleDescription,
   invitedBy,
   codeLength,
   codeMinutes,
@@ -31,8 +30,7 @@ export function renderTeamEmail({
   name: string | null;
   email: string;
   roleLabel: string;
-  roleDescription: string;
-  // Who invited them, like "Ayush (ayush@example.com)"
+  // Who invited them, by name only, like "Ayush"
   invitedBy: string;
   codeLength: number;
   codeMinutes: number;
@@ -49,15 +47,13 @@ export function renderTeamEmail({
   const greeting = kind === "invite" ? "Hi there," : `Hi ${firstName(name)},`;
   const intro =
     kind === "new-role"
-      ? `${invitedBy} has given you the ${roleLabel} role on the Kritayum team. ${roleDescription}`
-      : `${invitedBy} has added you to the Kritayum team as ${roleLabel}. ${roleDescription}`;
+      ? `You've been given the ${roleLabel} role on the Kritayum team by ${invitedBy}.`
+      : `You've been added to the Kritayum team as ${roleLabel} by ${invitedBy}.`;
   const steps = [
-    kind === "invite"
-      ? `Open the invitation and create your Kritayum account with this address, ${email}.`
-      : `Open the invitation and sign in with this address, ${email}.`,
-    `Enter the ${codeLength}-character code ${invitedBy} gives you. Each code works once, for ${codeMinutes} minutes, so ask for it when you're ready.`,
+    kind === "invite" ? `Open the invitation and create an account with ${email}.` : `Open the invitation and sign in with ${email}.`,
+    `Enter the ${codeLength}-character code ${invitedBy} gives you. It works once, for ${codeMinutes} minutes.`,
   ];
-  const note = `The invitation works until ${linkUntil}. Nothing changes without the code, so if you weren't expecting this, you can ignore it.`;
+  const note = `The link works until ${linkUntil}. Not expecting this? Ignore it.`;
 
   const body = [
     paragraph(escapeHtml(greeting)),

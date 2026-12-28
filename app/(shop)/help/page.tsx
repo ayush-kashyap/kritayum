@@ -2,19 +2,123 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Mail } from "lucide-react";
 import type { ReactNode } from "react";
+import { formatRupees } from "@/app/lib/cart-rules";
+import { getPolicyFacts, type PolicyFacts } from "@/app/lib/shop-settings";
 import { CONTACTS } from "@/app/lib/site";
+import { dayCount, dayRange } from "@/app/lib/store-details";
 import { POLICY_PAGES } from "../policies/policy-links";
 
 export const metadata: Metadata = {
   title: "Help center | Kritayum",
-  description: "Answers about signing in to Kritayum, managing your account, saving delivery addresses and your privacy.",
+  description: "Answers about Kritayum orders, payment, delivery, cancellations and returns, signing in and your account.",
+  alternates: { canonical: "/help" },
 };
 
 const linkClass = "font-bold text-brand underline underline-offset-4 hover:opacity-80";
 
 type Topic = { id: string; title: string; questions: { question: string; answer: ReactNode }[] };
 
-const TOPICS: Topic[] = [
+// Orders, delivery and returns. They say only what the shop's rules do, as the policy pages do, with
+// the numbers from the admin panel's settings (left out while they aren't filled in).
+function shoppingTopics({ onlinePayments, dispatchDays, deliveryDaysMin, deliveryDaysMax, cancellationCharge, refundDays }: PolicyFacts): Topic[] {
+  const delivery = deliveryDaysMin !== null && deliveryDaysMax !== null ? dayRange(deliveryDaysMin, deliveryDaysMax) : null;
+  const shipping = dispatchDays !== null ? `We ship within ${dayCount(dispatchDays)}` : null;
+  let deliveryTime = "It depends on where you are. We email you as soon as your order ships.";
+  if (shipping && delivery) deliveryTime = `${shipping}, and delivery usually takes ${delivery} after that.`;
+  else if (shipping) deliveryTime = `${shipping}, and email you as soon as your order ships.`;
+  else if (delivery) deliveryTime = `Usually ${delivery} after it ships, depending on where you are.`;
+  const charge = cancellationCharge > 0 ? formatRupees(cancellationCharge) : null;
+  const ordersLink = (
+    <Link href="/account/orders" className={linkClass}>
+      My orders
+    </Link>
+  );
+  return [
+    {
+      id: "orders",
+      title: "Orders and payment",
+      questions: [
+        {
+          question: "How can I pay?",
+          answer: onlinePayments
+            ? "Cash on delivery, with no extra charge, or online with UPI, cards, net banking or wallets through Razorpay."
+            : "Cash on delivery, on every order, with no extra charge.",
+        },
+        {
+          question: "Where can I see my orders?",
+          answer: <>In {ordersLink}. Each order&apos;s page shows its steps, and we email you as it moves along.</>,
+        },
+        {
+          question: "Can I change the delivery address?",
+          answer:
+            "Until the order is packed, you can change the name, mobile number and address lines from its page. The PIN code, city and state can't change.",
+        },
+      ],
+    },
+    {
+      id: "delivery",
+      title: "Delivery",
+      questions: [
+        { question: "Where do you deliver?", answer: "Anywhere in India. We don't ship outside India." },
+        {
+          question: "What does shipping cost?",
+          answer: "Each product's fee is shown under its price, and charged once per order however many you buy. Your first order ships free.",
+        },
+        {
+          question: "How long does delivery take?",
+          answer: (
+            <>
+              {deliveryTime} See{" "}
+              <Link href="/policies/shipping" className={linkClass}>
+                shipping and delivery
+              </Link>
+              .
+            </>
+          ),
+        },
+      ],
+    },
+    {
+      id: "returns",
+      title: "Cancellations and returns",
+      questions: [
+        {
+          question: "How do I cancel an order?",
+          answer: (
+            <>
+              Open it in {ordersLink} and choose <b>Cancel order</b>. It&apos;s free until the order ships; after that, only an order paid online can
+              be cancelled{charge ? `, for a ${charge} charge` : ""}, until it&apos;s delivered.
+            </>
+          ),
+        },
+        {
+          question: "Can I return or exchange something?",
+          answer: (
+            <>
+              Each product&apos;s page says whether it can be returned or exchanged, and for how many days after delivery. Ask from the order&apos;s
+              page in {ordersLink}.
+            </>
+          ),
+        },
+        {
+          question: "How are refunds paid?",
+          answer: (
+            <>
+              Online payments go back to the account, card or wallet you paid with; for cash on delivery, we email you to arrange it.
+              {refundDays !== null && ` We pay them within ${dayCount(refundDays)} of the cancellation, or of the return reaching us.`} See{" "}
+              <Link href="/policies/returns" className={linkClass}>
+                cancellations, returns and refunds
+              </Link>
+              .
+            </>
+          ),
+        },
+      ],
+    },
+  ];
+}
+
+const ACCOUNT_TOPICS: Topic[] = [
   {
     id: "signing-in",
     title: "Signing in",
@@ -131,16 +235,17 @@ const TOPICS: Topic[] = [
   },
 ];
 
-export default function HelpCenterPage() {
+export default async function HelpCenterPage() {
+  const topics = [...shoppingTopics(await getPolicyFacts()), ...ACCOUNT_TOPICS];
   return (
     <main className="mx-auto w-full max-w-3xl px-5 pt-6 pb-16 sm:px-8 lg:pt-10">
       <p className="text-sm font-bold tracking-[0.2em] text-muted-foreground uppercase">Help center</p>
       <h1 className="mt-2 text-3xl font-bold text-brand sm:text-4xl">How can we help?</h1>
-      <p className="mt-2 text-muted-foreground">Answers to common questions about signing in, your account and addresses.</p>
+      <p className="mt-2 text-muted-foreground">Answers about orders, delivery, returns and your account.</p>
 
       <nav aria-label="Help topics" className="mt-8">
         <ul className="flex flex-wrap gap-2">
-          {TOPICS.map((topic) => (
+          {topics.map((topic) => (
             <li key={topic.id}>
               <a
                 href={`#${topic.id}`}
@@ -154,7 +259,7 @@ export default function HelpCenterPage() {
       </nav>
 
       <div className="mt-10 space-y-10">
-        {TOPICS.map((topic) => (
+        {topics.map((topic) => (
           <section key={topic.id} id={topic.id} aria-labelledby={`${topic.id}-title`} className="scroll-mt-6">
             <h2 id={`${topic.id}-title`} className="text-2xl font-bold text-brand">
               {topic.title}

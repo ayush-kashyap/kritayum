@@ -10,13 +10,13 @@ import { OrderSteps } from "@/app/(shop)/account/orders/[number]/order-status";
 import { itemCount, OrderItemPhoto, OrderStatusBadge } from "@/app/(shop)/account/orders/order-ui";
 import ShipmentDetails from "@/app/(shop)/account/orders/shipment-details";
 import { loadAdmin } from "@/app/lib/admin";
-import { findAdminOrder, type AdminOrderView } from "@/app/lib/admin-orders";
+import { findAdminOrder, findUnpaidOrder, type AdminOrderView, type UnpaidOrderView } from "@/app/lib/admin-orders";
 import { cartItemKey, formatRupees } from "@/app/lib/cart-rules";
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { isOrderNumber, isOrderStep, PAYMENT_METHOD_NAMES, REQUEST_KIND_NAMES, REQUEST_REASONS } from "@/app/lib/order-rules";
+import { isOrderNumber, isOrderStep, PAYMENT_METHOD_NAMES, REQUEST_REASONS, requestTitle } from "@/app/lib/order-rules";
 import { productPath } from "@/app/lib/product-view";
 import { AdminUnavailable, BackLink, formatDateTime } from "../../admin-ui";
-import { MarkRefunded, ShipmentEditor, ShopCancel, StatusControl } from "./order-actions";
+import { CheckPayment, MarkRefunded, ParcelReceived, RequestActions, ShipmentEditor, ShopCancel, StatusControl } from "./order-actions";
 
 export const metadata: Metadata = { title: "Order" };
 
@@ -60,7 +60,7 @@ function Items({ order }: { order: AdminOrderView }) {
               {item.request && (
                 <div className="mt-3 rounded-xl bg-primary/10 px-4 py-3 text-sm">
                   <p className="font-bold text-brand">
-                    {REQUEST_KIND_NAMES[item.request.kind]} requested · {formatDateTime(item.request.requestedAt)}
+                    {requestTitle(item.request.kind, item.request.status)} · {formatDateTime(item.request.updatedAt ?? item.request.requestedAt)}
                   </p>
                   <p className="mt-0.5">
                     {[
@@ -72,6 +72,21 @@ function Items({ order }: { order: AdminOrderView }) {
                       .join(" · ")}
                   </p>
                   {item.request.details && <p className="mt-1 whitespace-pre-line text-foreground/80">“{item.request.details}”</p>}
+                  {item.request.note && <p className="mt-1 whitespace-pre-line">Your note: {item.request.note}</p>}
+                  {item.request.refund && (
+                    <p className="mt-1 font-bold">
+                      {item.request.refund.status === "refunded" ? "Refunded" : "Refund due"} {formatRupees(item.request.refund.amount)}
+                    </p>
+                  )}
+                  <RequestActions
+                    number={order.number}
+                    item={{ productId: item.productId, size: item.size, design: item.design?.id ?? null }}
+                    kind={item.request.kind}
+                    status={item.request.status}
+                    refundCap={Math.min(item.price * item.request.quantity, order.total)}
+                    refundDue={item.request.refund?.status === "due" ? item.request.refund.amount : null}
+                    online={order.paymentMethod === "online"}
+                  />
                 </div>
               )}
             </div>
@@ -101,6 +116,29 @@ function Status({ order }: { order: AdminOrderView }) {
         order.shipment && <ShipmentDetails shipment={order.shipment} className="mt-5" />
       )}
       {step && <StatusControl key={step} number={order.number} status={step} shipment={order.shipment} />}
+      {order.awaitingParcelBack && <ParcelReceived number={order.number} />}
+    </section>
+  );
+}
+
+// What the team changed, newest first
+function History({ order }: { order: AdminOrderView }) {
+  if (order.history.length === 0) return null;
+  return (
+    <section aria-labelledby="history-heading" className={cardClass}>
+      <h2 id="history-heading" className="text-lg font-bold text-brand">
+        History
+      </h2>
+      <ol className="mt-3 space-y-3 text-sm">
+        {order.history.map((entry, index) => (
+          <li key={`${entry.at}-${index}`}>
+            <p>{entry.action}</p>
+            <p className="text-muted-foreground">
+              {entry.name}, {formatDateTime(entry.at)}
+            </p>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
@@ -197,15 +235,59 @@ function Details({ order }: { order: AdminOrderView }) {
           )}
           <Row label="Confirmation email">{order.confirmationEmailedAt ? formatDateTime(order.confirmationEmailedAt) : "Not sent"}</Row>
         </dl>
-        {refund?.status === "due" && <MarkRefunded number={order.number} amount={refund.amount} />}
+        {refund?.status === "due" && <MarkRefunded number={order.number} amount={refund.amount} online={order.paymentMethod === "online"} />}
       </section>
     </div>
   );
 }
 
+// An order still waiting for its online payment: what it is, and a check with Razorpay for a customer
+// who says they paid
+function UnpaidOrder({ order }: { order: UnpaidOrderView }) {
+  return (
+    <>
+      <PageHeading title={`Order ${order.number}`} description={<span>Unpaid · started {formatDateTime(order.createdAt)}</span>} />
+      <section aria-labelledby="unpaid-heading" className={`${cardClass} mt-8 max-w-2xl`}>
+        <h2 id="unpaid-heading" className="text-xl font-bold text-brand">
+          Waiting for payment
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {order.replaced
+            ? "Replaced by a newer checkout. A payment for it is refunded."
+            : order.holdUntil
+              ? `Stock held until ${formatDateTime(order.holdUntil)}.`
+              : "Stock released. A late payment is placed only if the stock is still there."}
+        </p>
+        <dl className="mt-4 space-y-3 border-t pt-4 text-sm">
+          <Row label="Customer">{order.customer.email ?? "Account deleted"}</Row>
+          <Row label="Items">
+            {order.items.map((item) => (
+              <span key={`${item.name}-${item.size}`} className="block">
+                {item.name} · {item.size} · Qty {item.quantity}
+              </span>
+            ))}
+          </Row>
+          <Row label="Total">{formatRupees(order.total)}</Row>
+          {order.razorpayOrderId && (
+            <Row label="Razorpay order">
+              <span className="font-mono text-xs break-all">{order.razorpayOrderId}</span>
+            </Row>
+          )}
+        </dl>
+        {order.razorpayOrderId && (
+          <div className="mt-5 border-t pt-5">
+            <CheckPayment number={order.number} />
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
 async function readOrder(number: string) {
   try {
-    return { order: await findAdminOrder(number) };
+    const order = await findAdminOrder(number);
+    return { order, unpaid: order ? null : await findUnpaidOrder(number) };
   } catch (error) {
     if (isDatabaseUnavailable(error)) return null;
     throw error;
@@ -218,7 +300,8 @@ async function OrderDetails({ params }: Pick<PageProps<"/v1/admin/orders/[number
   if (admin && !isOrderNumber(number)) notFound();
   const found = admin && (await readOrder(number));
   if (!found) return <AdminUnavailable />;
-  const { order } = found;
+  const { order, unpaid } = found;
+  if (!order && unpaid) return <UnpaidOrder order={unpaid} />;
   if (!order) notFound();
 
   return (
@@ -244,6 +327,7 @@ async function OrderDetails({ params }: Pick<PageProps<"/v1/admin/orders/[number
         <div className="space-y-6">
           <Items order={order} />
           <Status order={order} />
+          <History order={order} />
         </div>
         <Details order={order} />
       </div>

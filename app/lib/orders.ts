@@ -4,7 +4,7 @@ import type { Types } from "mongoose";
 import type { AccountUser } from "@/app/lib/account-api";
 import { removeFromAccountCart, type Cart } from "@/app/lib/cart";
 import { isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
-import { emailOrderPlacedLater } from "@/app/lib/order-emails";
+import { emailOrderPlacedLater, emailShopCancelledLater } from "@/app/lib/order-emails";
 import {
   ORDER_NUMBER_DIGITS,
   ORDER_NUMBER_PREFIX,
@@ -27,6 +27,8 @@ import { readPrintSpot, type DesignView, type PrintArea } from "@/app/lib/custom
 import { imageKey, imageUrl, readReturns, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
 import { giveBackStock, showStockNow, stockRecord, takeStock, type StockPiece } from "@/app/lib/stock-moves";
+import { HOLDING, holdEnds, releaseExpiredHolds, replaceOtherCheckouts } from "@/app/lib/stock-holds";
+import { offersUsedUp } from "@/app/lib/coupons";
 import { noteCheckoutOrder, noteCheckoutPayment } from "@/app/lib/checkout-visits";
 import {
   createRazorpayOrder,
@@ -35,6 +37,7 @@ import {
   paidPaymentFor,
   razorpayKeyId,
   RazorpayError,
+  refundPayment,
 } from "@/app/lib/razorpay";
 import { OrderModel } from "@/app/models/order";
 import { ProductModel } from "@/app/models/product";
@@ -115,11 +118,66 @@ async function paymentFor(order: OrderDocument): Promise<PlaceOrderResult> {
   };
 }
 
+// What to say when a size has too few pieces left for an order
+function shortProblem(name: string, short: StockPiece & { left: number }) {
+  return problem(
+    409,
+    "not-enough-stock",
+    short.left === 0
+      ? `${name} just sold out in size ${short.size}. Check your cart, then place your order.`
+      : `Only ${short.left} of ${name} in size ${short.size} ${short.left === 1 ? "is" : "are"} left now. Check your cart, then place your order.`,
+  );
+}
+
+// Holds an order's pieces again as its payment window opens again: for another STOCK_HOLD_MINUTES
+// when it still holds them; when they were given back (its hold ran out, or another checkout
+// replaced it), taken again if they're still there and its offers weren't used up meanwhile. The
+// customer's other checkouts are replaced by it. null when held, otherwise what to tell the customer.
+async function holdAgain(order: OrderDocument): Promise<PlaceOrderResult | null> {
+  const now = new Date();
+  const extended = await OrderModel.updateOne({ _id: order._id, ...HOLDING }, { $set: { "payment.holdUntil": holdEnds(now) } });
+  if (extended.modifiedCount === 1) {
+    const changed = await replaceOtherCheckouts(order.user, order._id);
+    if (changed.length > 0) showStockNow(changed);
+    return null;
+  }
+  if (await offersUsedUp(order)) {
+    return problem(409, "offers-used", "An offer on this order was used on another order since. Reload the page to see your cart now.");
+  }
+  const changed = await replaceOtherCheckouts(order.user, order._id);
+  const result = await takeStock(boughtPieces(order));
+  if ("short" in result) {
+    if (changed.length > 0) showStockNow(changed);
+    return shortProblem(order.items.find((item) => String(item.product) === result.short.productId)?.name ?? "An item", result.short);
+  }
+  const saved = await OrderModel.updateOne(
+    {
+      _id: order._id,
+      status: "awaiting-payment",
+      "payment.lateClaimedAt": { $exists: false },
+      // Given back, or made before holds
+      $or: [{ "payment.holdReleasedAt": { $exists: true } }, { "payment.holdUntil": { $exists: false } }],
+    },
+    { $set: { "payment.holdUntil": holdEnds(now), stockTaken: stockRecord(result.taken) }, $unset: { "payment.holdReleasedAt": "", "payment.replacedAt": "" } },
+  );
+  if (saved.modifiedCount === 0) {
+    await giveBackStock(result.taken);
+    if (changed.length > 0) showStockNow(changed);
+    return problem(409, "status-changed", "This order changed just now. Reload the page and try again.");
+  }
+  showStockNow([...changed, ...result.taken.map((piece) => piece.productId)]);
+  return null;
+}
+
 // What to answer for an order this checkout already made: the same order again, so pressing the
 // button twice, or trying the payment again after closing Razorpay's window, makes no second order
-function answerFor(order: OrderDocument) {
-  if (order.status !== "awaiting-payment") return Promise.resolve<PlaceOrderResult>({ result: "placed", number: order.number });
-  return paymentFor(order);
+async function answerFor(order: OrderDocument): Promise<PlaceOrderResult> {
+  if (order.status === "cancelled") return problem(409, "cancelled", "This checkout was cancelled. Reload the page to check out again.");
+  if (order.status !== "awaiting-payment") return { result: "placed", number: order.number };
+  if (order.payment.lateClaimedAt) {
+    return problem(409, "payment-arriving", "A payment for this order is being confirmed. Check your orders in a minute.");
+  }
+  return (await holdAgain(order)) ?? paymentFor(order);
 }
 
 // Places the customer's order for what's in their cart, delivered to one of their saved addresses.
@@ -135,6 +193,7 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
   checkoutKey: string;
 }): Promise<PlaceOrderResult> {
   await requireDatabase();
+  await releaseExpiredHolds({ showStock: true });
   const earlier = await OrderModel.findOne({ user: user._id, checkoutKey });
   if (earlier) return answerFor(earlier);
 
@@ -161,22 +220,16 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
       ? { couponId: coupon.id, code: coupon.code, kind: coupon.kind, summary: coupon.summary, discount: coupon.discount }
       : undefined;
 
-  // Cash on delivery takes the pieces from the stock now; paying online, once it's paid (markOrderPaid)
-  let taken: StockPiece[] = [];
-  if (paymentMethod === "cod") {
-    const result = await takeStock(cart.items.map((item) => ({ productId: item.productId, size: item.size, quantity: item.quantity })));
-    if ("short" in result) {
-      const name = cart.items.find((item) => item.productId === result.short.productId)?.name ?? "An item";
-      return problem(
-        409,
-        "not-enough-stock",
-        result.short.left === 0
-          ? `${name} just sold out in size ${result.short.size}. Check your cart, then place your order.`
-          : `Only ${result.short.left} of ${name} in size ${result.short.size} ${result.short.left === 1 ? "is" : "are"} left now. Check your cart, then place your order.`,
-      );
-    }
-    taken = result.taken;
+  // This checkout replaces the customer's others still waiting for payment, giving back what they
+  // hold. Then the pieces are taken from the stock: for good with cash on delivery; paying online,
+  // held for STOCK_HOLD_MINUTES while the customer pays (see markOrderPaid).
+  const released = await replaceOtherCheckouts(user._id);
+  if (released.length > 0) showStockNow(released);
+  const result = await takeStock(cart.items.map((item) => ({ productId: item.productId, size: item.size, quantity: item.quantity })));
+  if ("short" in result) {
+    return shortProblem(cart.items.find((item) => item.productId === result.short.productId)?.name ?? "An item", result.short);
   }
+  const taken = result.taken;
 
   const fields = {
     user: user._id,
@@ -216,7 +269,7 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
     coupon: usedCoupon,
     total: cart.total,
     status: (paymentMethod === "cod" ? "placed" : "awaiting-payment") as OrderStatus,
-    payment: { method: paymentMethod },
+    payment: paymentMethod === "cod" ? { method: paymentMethod } : { method: paymentMethod, holdUntil: holdEnds() },
     stockTaken: stockRecord(taken),
   };
 
@@ -245,7 +298,9 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
     await giveBackStock(taken);
     throw error;
   }
-  if (taken.length > 0) showStockNow(taken.map((piece) => piece.productId));
+  // Another checkout by the customer at the same moment is replaced by this one
+  const raced = await replaceOtherCheckouts(user._id, order._id);
+  if (taken.length > 0 || raced.length > 0) showStockNow([...taken.map((piece) => piece.productId), ...raced]);
 
   if (order.status === "placed") {
     await removeFromAccountCart(user._id, boughtItems(order), order.coupon?.code ?? null);
@@ -257,34 +312,139 @@ export async function placeOrder({ user, cart, addressId, paymentMethod, expecte
   return paymentFor(order);
 }
 
+// What happens once an order paid online is placed: it leaves the cart, and the customer is emailed
+async function afterPaid(order: OrderDocument) {
+  await removeFromAccountCart(order.user, boughtItems(order), order.coupon?.code ?? null);
+  await emailOrderPlacedLater(order);
+  await noteCheckoutOrder(order.user, order.number);
+}
+
+// Why a payment that came after its order's hold can't be kept, as the customer is told
+const LATE_REASONS = {
+  replaced: "You checked out again after starting this payment, so this payment is being refunded.",
+  offers: "Your payment came after your checkout ran out, and an offer on it had been used on another order since. Your money is being refunded.",
+  "sold-out": "Your payment came after your checkout ran out, and some items sold out in the meantime. Your money is being refunded.",
+} as const;
+
+// A payment claimed this long ago and never finished (like a server stopping halfway) can be dealt
+// with again
+const LATE_CLAIM_STALE_MS = 10 * 60 * 1000;
+
+// Sends an order's refund through Razorpay and notes it refunded. A failure is logged and the refund
+// stays due, for the shop to send from the admin panel.
+async function sendRefund(orderId: Types.ObjectId, paymentId: string, rupees: number, number: string) {
+  try {
+    const refund = await refundPayment(paymentId, { rupees, notes: { order: number } });
+    await OrderModel.updateOne(
+      { _id: orderId, "refund.status": "due" },
+      { $set: { "refund.status": "refunded", "refund.refundedAt": new Date(), "refund.razorpayRefundId": refund.id } },
+    );
+  } catch (error) {
+    if (!(error instanceof RazorpayError)) throw error;
+    console.error(`Couldn't refund order ${number} through Razorpay, so it's left due:`, error.message);
+  }
+}
+
+// A payment that came after the order's hold ran out (or after another checkout replaced it): the
+// order is placed if its pieces are still there and its offers weren't used up meanwhile, otherwise
+// cancelled with the payment refunded. The caller has claimed it (lateClaimedAt).
+async function placeLatePayment(order: OrderDocument, { showStock }: { showStock: boolean }) {
+  let reason: keyof typeof LATE_REASONS | null = order.payment.replacedAt ? "replaced" : (await offersUsedUp(order)) ? "offers" : null;
+  let taken: StockPiece[] = [];
+  if (!reason) {
+    const result = await takeStock(boughtPieces(order));
+    if ("short" in result) reason = "sold-out";
+    else taken = result.taken;
+  }
+  if (!reason) {
+    const placed = await OrderModel.findOneAndUpdate(
+      { _id: order._id, status: "awaiting-payment" },
+      { $set: { status: "placed", stockTaken: stockRecord(taken) }, $unset: { "payment.lateClaimedAt": "" } },
+      { returnDocument: "after" },
+    );
+    if (!placed) {
+      await giveBackStock(taken);
+      return OrderModel.findById(order._id);
+    }
+    if (showStock && taken.length > 0) showStockNow(taken.map((piece) => piece.productId));
+    await afterPaid(placed);
+    return placed;
+  }
+  const cancelled = await OrderModel.findOneAndUpdate(
+    { _id: order._id, status: "awaiting-payment" },
+    {
+      $set: {
+        status: "cancelled",
+        cancellation: { at: new Date(), by: "shop", reason: LATE_REASONS[reason], charge: 0, statusBefore: "awaiting-payment" },
+        refund: { amount: order.total, status: "due" },
+      },
+      $unset: { "payment.lateClaimedAt": "" },
+    },
+    { returnDocument: "after" },
+  );
+  if (!cancelled) return OrderModel.findById(order._id);
+  await sendRefund(cancelled._id, cancelled.payment.razorpayPaymentId!, cancelled.total, cancelled.number);
+  await emailShopCancelledLater({ _id: cancelled._id, number: cancelled.number });
+  return cancelled;
+}
+
+// A second payment for an order that already has one, like paying again from another device:
+// refunded in full, once
+async function refundExtraPayment(order: OrderDocument, paymentId: string) {
+  const noted = await OrderModel.updateOne(
+    { _id: order._id, "payment.razorpayPaymentId": { $ne: paymentId }, "payment.extraPayments.id": { $ne: paymentId } },
+    { $push: { "payment.extraPayments": { id: paymentId, at: new Date() } } },
+  );
+  if (noted.modifiedCount === 0) return;
+  try {
+    const refund = await refundPayment(paymentId, { notes: { order: order.number, reason: "second payment" } });
+    await OrderModel.updateOne(
+      { _id: order._id, "payment.extraPayments.id": paymentId },
+      { $set: { "payment.extraPayments.$.refundId": refund.id } },
+    );
+  } catch (error) {
+    if (!(error instanceof RazorpayError)) throw error;
+    console.error(`Couldn't refund payment ${paymentId}, a second payment for order ${order.number}. Refund it from Razorpay's dashboard:`, error.message);
+  }
+}
+
 // Records the payment for an order paid online, found by Razorpay's order. Called when the checkout
 // window confirms it, when Razorpay's webhook says so, or when the order is checked with Razorpay,
-// so it may come more than once: only the first changes anything. Returns the order, or null when
-// none has this Razorpay order. Paid orders take their pieces from the stock however few are left: it's
-// for the shop to send or refund an order already paid for. showStock: false while a page is being
-// made, where product pages can't be refreshed (they catch up within a minute).
+// so it may come more than once: only the first changes anything. Paid while it still holds its
+// pieces, it's placed. Paid later, it's placed only if they're still there (see placeLatePayment).
+// A different payment for an order already paid is refunded. Returns the order, or null when none
+// has this Razorpay order. showStock: false while a page is being made, where product pages can't be
+// refreshed (they catch up within a minute).
 export async function markOrderPaid(razorpayOrderId: string, paymentId: string, { showStock = true }: { showStock?: boolean } = {}) {
   await requireDatabase();
+  const now = new Date();
+  const paid = { "payment.razorpayPaymentId": paymentId, "payment.paidAt": now };
+  // In time: it still holds its pieces, so it keeps them. The hold being given back at the same
+  // moment can't also happen: both change the order only while it's still holding.
   const order = await OrderModel.findOneAndUpdate(
-    { "payment.razorpayOrderId": razorpayOrderId, status: "awaiting-payment" },
-    { $set: { status: "placed", "payment.razorpayPaymentId": paymentId, "payment.paidAt": new Date() } },
+    { "payment.razorpayOrderId": razorpayOrderId, ...HOLDING, "payment.lateClaimedAt": { $exists: false } },
+    { $set: { status: "placed", ...paid } },
     { returnDocument: "after" },
   );
   if (order) {
-    const { taken } = (await takeStock(boughtPieces(order), { force: true })) as { taken: StockPiece[] };
-    if (taken.length > 0) {
-      // Unless it was cancelled in the meantime, when they go straight back
-      const kept = await OrderModel.updateOne({ _id: order._id, status: { $ne: "cancelled" } }, { $set: { stockTaken: stockRecord(taken) } });
-      if (kept.modifiedCount === 0) await giveBackStock(taken);
-      if (showStock) showStockNow(taken.map((piece) => piece.productId));
-    }
-    // Only the first call gets here, so the customer is emailed once
-    await removeFromAccountCart(order.user, boughtItems(order), order.coupon?.code ?? null);
-    await emailOrderPlacedLater(order);
-    await noteCheckoutOrder(order.user, order.number);
+    await afterPaid(order);
     return order;
   }
-  return OrderModel.findOne({ "payment.razorpayOrderId": razorpayOrderId });
+  const late = await OrderModel.findOneAndUpdate(
+    {
+      "payment.razorpayOrderId": razorpayOrderId,
+      status: "awaiting-payment",
+      $or: [{ "payment.lateClaimedAt": { $exists: false } }, { "payment.lateClaimedAt": { $lt: new Date(now.getTime() - LATE_CLAIM_STALE_MS) } }],
+    },
+    { $set: { "payment.lateClaimedAt": now, ...paid } },
+    { returnDocument: "after" },
+  );
+  if (late) return placeLatePayment(late, { showStock });
+  const existing = await OrderModel.findOne({ "payment.razorpayOrderId": razorpayOrderId });
+  if (existing?.payment.razorpayPaymentId && existing.payment.razorpayPaymentId !== paymentId && existing.status !== "awaiting-payment") {
+    await refundExtraPayment(existing, paymentId);
+  }
+  return existing;
 }
 
 // Records a payment the checkout window reported, once Razorpay's signature on it checks out.
@@ -293,11 +453,14 @@ export async function confirmOnlinePayment(user: AccountUser, number: string, an
   await requireDatabase();
   const order = await OrderModel.findOne({ user: user._id, number });
   if (!order || order.payment.method !== "online") return "not-found" as const;
-  if (order.status !== "awaiting-payment") return "paid" as const;
+  if (order.status !== "awaiting-payment") return order.status === "cancelled" ? refundedResult(order) : ("paid" as const);
   if (order.payment.razorpayOrderId !== answer.razorpayOrderId || !isGenuinePayment(answer)) return "not-genuine" as const;
-  await markOrderPaid(answer.razorpayOrderId, answer.paymentId);
-  return "paid" as const;
+  const after = await markOrderPaid(answer.razorpayOrderId, answer.paymentId);
+  return after?.status === "cancelled" ? refundedResult(after) : ("paid" as const);
 }
+
+// A payment that came too late to keep (see placeLatePayment), with why
+const refundedResult = (order: OrderDocument) => ({ refunded: order.cancellation?.reason ?? "This payment is being refunded." }) as const;
 
 // How far back a customer's unpaid online orders are checked with Razorpay, and how many at most
 const CHECK_PAYMENTS_FOR_MS = 3 * 24 * 60 * 60 * 1000;
@@ -374,6 +537,9 @@ export type OrderRequestRow = {
   newSize?: string | null;
   status: RequestStatus;
   requestedAt: Date;
+  note?: string | null;
+  updatedAt?: Date | null;
+  refund?: { amount: number; status: RefundStatus; refundedAt?: Date | null; razorpayRefundId?: string | null } | null;
 };
 
 export type OrderRow = Pick<OrderDocument, "number" | "address" | "totalMrp" | "discount" | "subtotal" | "delivery" | "total"> & {
@@ -482,6 +648,11 @@ function toRequestView(request: OrderRequestRow): OrderRequestView {
     newSize: request.newSize ?? null,
     status: request.status,
     requestedAt: request.requestedAt.toISOString(),
+    note: request.note ?? "",
+    updatedAt: request.updatedAt?.toISOString() ?? null,
+    refund: request.refund
+      ? { amount: request.refund.amount, status: request.refund.status, refundedAt: request.refund.refundedAt?.toISOString() ?? null }
+      : null,
   };
 }
 

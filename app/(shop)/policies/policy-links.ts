@@ -40,4 +40,4 @@ export const POLICY_PAGES: { href: string; title: string; short: string; descrip
 ];
 
 // When the policies were last changed. Update it with any change to what they say.
-export const POLICIES_UPDATED = "23 December 2026";
+export const POLICIES_UPDATED = "28 December 2026";

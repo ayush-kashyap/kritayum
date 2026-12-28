@@ -17,6 +17,7 @@ import {
 } from "@/app/lib/coupon-rules";
 import { requireDatabase } from "@/app/lib/db";
 import type { OrderStatus } from "@/app/lib/order-rules";
+import { HOLDING } from "@/app/lib/stock-holds";
 import { CouponModel, type Coupon } from "@/app/models/coupon";
 import { OrderModel } from "@/app/models/order";
 
@@ -26,10 +27,6 @@ export type CouponRow = Coupon & { _id: Types.ObjectId; createdAt: Date; updated
 
 // Orders that count as using their coupon: placed and not cancelled, so cancelling gives the use back
 export const USED_STATUSES: OrderStatus[] = ["placed", "packed", "shipped", "out-for-delivery", "delivered"];
-
-// An order waiting for its online payment holds its coupon's use this long, so the last use of a
-// coupon can't go to two customers paying at the same time. One paid later still keeps its coupon.
-const HOLD_FOR_MS = 60 * 60 * 1000;
 
 // How many coupons the cart offers at most
 const MAX_OFFERS = 10;
@@ -64,24 +61,48 @@ export const isFirstOrder = cache(async (userId: string) => {
   return !(await OrderModel.exists({ user: userId, status: { $nin: ["awaiting-payment", "cancelled"] } }));
 });
 
-// How many orders have used the coupon in all. Another customer's order waiting for its payment
-// holds its use for a while; the customer's own doesn't, so trying to pay again isn't refused.
-function usesInAll(couponId: Types.ObjectId, customerId: string | null) {
+// How many orders have used the coupon in all. Another customer's order being paid holds its use
+// while it holds its stock, so the last use can't go to two customers paying at the same time; the
+// customer's own doesn't, so trying to pay again isn't refused. except: an order not to count.
+function usesInAll(couponId: Types.ObjectId, customerId: string | null, except?: Types.ObjectId) {
   return OrderModel.countDocuments({
     "coupon.couponId": couponId,
-    $or: [
-      { status: { $in: USED_STATUSES } },
-      {
-        status: "awaiting-payment",
-        createdAt: { $gt: new Date(Date.now() - HOLD_FOR_MS) },
-        ...(customerId ? { user: { $ne: customerId } } : {}),
-      },
-    ],
+    ...(except ? { _id: { $ne: except } } : {}),
+    $or: [{ status: { $in: USED_STATUSES } }, { ...HOLDING, ...(customerId ? { user: { $ne: customerId } } : {}) }],
   });
 }
 
-function usesBy(couponId: Types.ObjectId, customerId: string) {
-  return OrderModel.countDocuments({ "coupon.couponId": couponId, user: customerId, status: { $in: USED_STATUSES } });
+function usesBy(couponId: Types.ObjectId, customerId: string, except?: Types.ObjectId) {
+  return OrderModel.countDocuments({
+    "coupon.couponId": couponId,
+    user: customerId,
+    status: { $in: USED_STATUSES },
+    ...(except ? { _id: { $ne: except } } : {}),
+  });
+}
+
+// Whether an order waiting for its online payment has lost its offers since it was made: free
+// first-order shipping or its coupon, now used up by the customer's other orders or by everyone's.
+// Asked when its payment comes after its hold ran out, or its checkout is tried again then, so an
+// offer can't be used twice by paying two checkouts.
+export async function offersUsedUp(order: {
+  _id: Types.ObjectId;
+  user: Types.ObjectId;
+  shippingWaived?: number | null;
+  coupon?: { couponId: Types.ObjectId } | null;
+}) {
+  await requireDatabase();
+  const customerId = String(order.user);
+  const ordered = () => OrderModel.exists({ user: order.user, _id: { $ne: order._id }, status: { $in: USED_STATUSES } });
+  if ((order.shippingWaived ?? 0) > 0 && (await ordered())) return true;
+  if (!order.coupon) return false;
+  const row = await CouponModel.findById(order.coupon.couponId, { firstOrderOnly: 1, perCustomer: 1, maxUses: 1 }).lean();
+  // A coupon deleted since can't be counted
+  if (!row) return false;
+  if (row.firstOrderOnly && (await ordered())) return true;
+  if (row.perCustomer && (await usesBy(row._id, customerId, order._id)) >= row.perCustomer) return true;
+  if (row.maxUses && (await usesInAll(row._id, customerId, order._id)) >= row.maxUses) return true;
+  return false;
 }
 
 // Why the customer can't use the coupon now, whatever is in their cart; null when they can. A guest

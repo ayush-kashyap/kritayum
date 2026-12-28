@@ -79,6 +79,17 @@ export async function paidPaymentFor(razorpayOrderId: string) {
   return items.find((payment) => payment.status === "captured")?.id ?? null;
 }
 
+type RazorpayRefund = { id: string; status: "pending" | "processed" | "failed" };
+
+// Sends money back for a payment: amount in rupees, or the whole payment when left out. Razorpay
+// refunds only captured payments; one only authorised goes back by itself.
+export function refundPayment(paymentId: string, { rupees, notes }: { rupees?: number; notes?: Record<string, string> } = {}) {
+  return call<RazorpayRefund>(`/payments/${encodeURIComponent(paymentId)}/refund`, {
+    method: "POST",
+    body: { ...(rupees !== undefined ? { amount: Math.round(rupees * 100) } : {}), speed: "normal", ...(notes ? { notes } : {}) },
+  });
+}
+
 function sameSignature(expected: string, given: unknown) {
   if (typeof given !== "string") return false;
   const a = Buffer.from(expected);

@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { AdminEditLink } from "@/app/components/admin-edit";
+import JsonLd from "@/app/components/json-ld";
 import ProductCard from "@/app/components/product-card";
 import { adminMenuPath } from "@/app/lib/admin-links";
 import { getCategoryTree } from "@/app/lib/categories";
-import { allCategoryPaths, findCategory, type MenuCategory } from "@/app/lib/category-tree";
-import { getCategoryProducts, shopListAt } from "@/app/lib/products";
+import { allCategoryPaths, findCategory, shopListAt, type MenuCategory } from "@/app/lib/category-tree";
+import { CATEGORY_MAX_PAGES, CATEGORY_PAGE_LIMIT, getCategoryProducts } from "@/app/lib/products";
+import { breadcrumbJsonLd } from "@/app/lib/seo";
 import { Loading, Skeleton } from "../../account/account-ui";
 
 // A page for every category in the menu. Built at /category/women/western-wear/tops and shown at
@@ -22,6 +24,7 @@ export async function generateStaticParams() {
 }
 
 type Params = PageProps<"/category/[...path]">["params"];
+type SearchParams = PageProps<"/category/[...path]">["searchParams"];
 
 async function categoryAt(params: Params) {
   const { path } = await params;
@@ -37,6 +40,8 @@ export async function generateMetadata({ params }: PageProps<"/category/[...path
     // "Tops | Women | Kritayum", or "Women | Kritayum" for a top item
     title: category === top ? `${category.name} | Kritayum` : `${category.name} | ${top.name} | Kritayum`,
     description: category.description ?? `Shop ${category.name} online in India at Kritayum.`,
+    // Every page of "Show more" counts as the category's own page
+    alternates: { canonical: category.path },
   };
 }
 
@@ -53,17 +58,17 @@ const gridClass = "grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-5 md:grid-cols-3 lg
 // open at once. What depends on the address, from the breadcrumb down, streams in behind a
 // placeholder shaped like it. An address that isn't a category never gets here (see above), so its
 // 404 doesn't wait for this.
-export default function CategoryPage({ params }: PageProps<"/category/[...path]">) {
+export default function CategoryPage({ params, searchParams }: PageProps<"/category/[...path]">) {
   return (
     <main className="mx-auto w-full max-w-7xl px-4 pt-4 pb-16 sm:pt-6">
       <Suspense fallback={<CategorySkeleton />}>
-        <Category params={params} />
+        <Category params={params} searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-async function Category({ params }: { params: Params }) {
+async function Category({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const found = await categoryAt(params);
   if (!found) notFound();
   const { category, trail } = found;
@@ -71,6 +76,7 @@ async function Category({ params }: { params: Params }) {
 
   return (
     <>
+      <JsonLd data={breadcrumbJsonLd(trail)} />
       <nav aria-label="Breadcrumb">
         <ol className="flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
           <li>
@@ -137,7 +143,7 @@ async function Category({ params }: { params: Params }) {
 
       {/* The products come from the database, so they can arrive after the rest */}
       <Suspense fallback={<ProductsSkeleton spaced={category.children.length > 0} />}>
-        <CategoryProducts category={category} parent={trail.at(-2) ?? null} />
+        <CategoryProducts category={category} parent={trail.at(-2) ?? null} searchParams={searchParams} />
       </Suspense>
     </>
   );
@@ -146,8 +152,18 @@ async function Category({ params }: { params: Params }) {
 // "1 product", "24 products"
 const productCount = (count: number) => `${count} ${count === 1 ? "product" : "products"}`;
 
-async function CategoryProducts({ category, parent }: { category: MenuCategory; parent: MenuCategory | null }) {
-  const result = await getCategoryProducts(category.path);
+// The first page of products is built into the page. Later ones, asked for with ?page=, come per
+// visit below it (see MoreProducts), so the first stays prebuilt.
+async function CategoryProducts({
+  category,
+  parent,
+  searchParams,
+}: {
+  category: MenuCategory;
+  parent: MenuCategory | null;
+  searchParams: SearchParams;
+}) {
+  const result = await getCategoryProducts(category.path, 1);
   const list = shopListAt(category.path);
   // Below its categories, the list gets a heading of its own; on its own, the page's heading names it
   const hasCategories = category.children.length > 0;
@@ -176,9 +192,8 @@ async function CategoryProducts({ category, parent }: { category: MenuCategory; 
       ) : (
         <>
           <p className={`${hasCategories ? "mt-1" : ""} text-sm text-muted-foreground`}>
-            {result.products.length < result.total
-              ? `The ${list === "on-sale" ? "biggest discounts" : "newest"}: ${result.products.length} of ${result.total} products`
-              : `${productCount(result.total)}${list === "on-sale" ? ", the biggest discounts first" : ""}`}
+            {productCount(result.total)}
+            {list === "on-sale" && ", the biggest discounts first"}
           </p>
           <ul className={`mt-4 ${gridClass}`}>
             {result.products.map((product, index) => (
@@ -188,9 +203,68 @@ async function CategoryProducts({ category, parent }: { category: MenuCategory; 
               </li>
             ))}
           </ul>
+          {result.products.length < result.total && (
+            // Until the page asked for is known, it shows what the first page has under it
+            <Suspense fallback={<ShowMore path={category.path} page={1} shown={result.products.length} total={result.total} />}>
+              <MoreProducts path={category.path} searchParams={searchParams} />
+            </Suspense>
+          )}
         </>
       )}
     </section>
+  );
+}
+
+const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+
+// The products after the first page, up to the page in the address (?page=3), the same order as
+// the first, then "Show more"
+async function MoreProducts({ path, searchParams }: { path: string; searchParams: SearchParams }) {
+  const asked = Number.parseInt(first((await searchParams).page) ?? "", 10);
+  const page = Number.isInteger(asked) ? Math.min(Math.max(asked, 1), CATEGORY_MAX_PAGES) : 1;
+  const result = await getCategoryProducts(path, page);
+  if (result.status === "database-down") {
+    return (
+      <p role="status" className="mt-12 text-center text-sm text-muted-foreground">
+        We can&apos;t show more products right now. Try again in a few minutes.
+      </p>
+    );
+  }
+  const more = result.products.slice(CATEGORY_PAGE_LIMIT);
+  return (
+    <>
+      {more.length > 0 && (
+        <ul className={`mt-8 ${gridClass}`}>
+          {more.map((product) => (
+            <li key={product.id}>
+              <ProductCard product={product} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <ShowMore path={path} page={page} shown={result.products.length} total={result.total} />
+    </>
+  );
+}
+
+// How many show, and a link to the next page while there's more, as search has
+function ShowMore({ path, page, shown, total }: { path: string; page: number; shown: number; total: number }) {
+  return (
+    <div className="mt-12 flex flex-col items-center gap-3">
+      <p className="text-sm text-muted-foreground">
+        Showing {shown} of {productCount(total)}
+      </p>
+      {shown < total && page < CATEGORY_MAX_PAGES && (
+        <Link
+          href={`${path}?page=${page + 1}`}
+          scroll={false}
+          className="inline-flex h-12 items-center gap-2 rounded-xl border border-primary/50 px-6 font-bold text-brand hover:bg-primary/5"
+        >
+          Show {Math.min(CATEGORY_PAGE_LIMIT, total - shown)} more
+          <ChevronDown className="size-5" aria-hidden="true" />
+        </Link>
+      )}
+    </div>
   );
 }
 

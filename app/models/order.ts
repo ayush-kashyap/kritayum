@@ -8,6 +8,7 @@ import {
   REFUND_STATUSES,
   REQUEST_DETAILS_MAX,
   REQUEST_KINDS,
+  REQUEST_NOTE_MAX,
   REQUEST_REASONS,
   REQUEST_STATUSES,
 } from "@/app/lib/order-rules";
@@ -108,6 +109,22 @@ const orderRequestSchema = new Schema(
     newSize: String,
     status: { type: String, enum: REQUEST_STATUSES, required: true, default: "requested" },
     requestedAt: { type: Date, required: true },
+    // The shop's note to the customer, and when it last changed the request
+    note: { type: String, trim: true, maxlength: REQUEST_NOTE_MAX },
+    updatedAt: Date,
+    // A completed return's money back
+    refund: {
+      type: new Schema(
+        {
+          amount: { type: Number, required: true, min: 0 },
+          status: { type: String, enum: REFUND_STATUSES, required: true },
+          refundedAt: Date,
+          razorpayRefundId: String,
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
   },
   { _id: false },
 );
@@ -136,6 +153,19 @@ const paymentSchema = new Schema(
     razorpayOrderId: String,
     razorpayPaymentId: String,
     paidAt: Date,
+    // Paying online, the order's pieces are held for it until holdUntil (see holdStock in orders.ts),
+    // then given back (holdReleasedAt). replacedAt: the customer started another checkout instead,
+    // so a payment that still comes for this one is refunded. lateClaimedAt: a payment that came
+    // after the hold is being dealt with.
+    holdUntil: Date,
+    holdReleasedAt: Date,
+    replacedAt: Date,
+    lateClaimedAt: Date,
+    // Payments made for an order that already had one, each refunded
+    extraPayments: {
+      type: [new Schema({ id: { type: String, required: true }, at: { type: Date, required: true }, refundId: String }, { _id: false })],
+      default: undefined,
+    },
   },
   { _id: false },
 );
@@ -196,6 +226,8 @@ const refundSchema = new Schema(
     amount: { type: Number, required: true, min: 0 },
     status: { type: String, enum: REFUND_STATUSES, required: true },
     refundedAt: Date,
+    // Razorpay's refund, when it was sent through Razorpay
+    razorpayRefundId: String,
   },
   { _id: false },
 );
@@ -249,6 +281,24 @@ const orderSchema = new Schema(
     // When the customer was emailed that the order is placed. Not set when the email failed, or for
     // orders placed before these emails.
     confirmationEmailedAt: Date,
+    // Cancelled while on its way: its pieces go back to the stock once the parcel is back with the
+    // shop, which the admin panel notes (see receiveParcel in admin-orders.ts)
+    awaitingParcelBack: Boolean,
+    // What the shop's team changed, oldest first: who and when (see recordChange in admin-orders.ts)
+    history: {
+      type: [
+        new Schema(
+          {
+            at: { type: Date, required: true },
+            by: { type: Schema.Types.ObjectId, ref: "User" },
+            name: String,
+            action: { type: String, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
   },
   { timestamps: true },
 );
@@ -260,6 +310,8 @@ orderSchema.index({ user: 1, status: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
 // How many orders used a coupon
 orderSchema.index({ "coupon.couponId": 1, status: 1 }, { partialFilterExpression: { "coupon.couponId": { $exists: true } } });
+// Holds that have run out, for giving their pieces back
+orderSchema.index({ "payment.holdUntil": 1 }, { partialFilterExpression: { status: "awaiting-payment" } });
 // Razorpay's messages about a payment name its order
 orderSchema.index(
   { "payment.razorpayOrderId": 1 },

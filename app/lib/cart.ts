@@ -16,6 +16,7 @@ import {
 } from "@/app/lib/cart-lines";
 import { PRINTED_NO_RETURNS, readCustomisation, type DesignView } from "@/app/lib/custom-print";
 import { readStock } from "@/app/lib/stock";
+import { heldFor, releaseExpiredHolds } from "@/app/lib/stock-holds";
 import { findDesigns, toDesignView } from "@/app/lib/designs";
 import { isDatabaseUnavailable, isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
 import { unavailableResponse, waitText } from "@/app/lib/http";
@@ -100,6 +101,8 @@ async function priceItems(user: User, lines: CartLine[]) {
   // Only signed-in customers have designs
   const designIds = lines.flatMap((line) => (line.design ? [line.design] : []));
   const designs = user && designIds.length > 0 ? await findDesigns(user._id, designIds) : new Map();
+  // Pieces the customer's own checkout holds while they pay count as theirs (see stock-holds.ts)
+  const held = user && lines.length > 0 ? await heldFor(user._id) : new Map<string, number>();
 
   const items: CartItemView[] = [];
   const couponLines: CouponLine[] = [];
@@ -112,7 +115,10 @@ async function priceItems(user: User, lines: CartLine[]) {
       gone(null);
       continue;
     }
-    const stock = readStock(product, product.sizes);
+    const counted = readStock(product, product.sizes);
+    const stock = counted
+      ? Object.fromEntries(Object.entries(counted).map(([size, pieces]) => [size, pieces + (held.get(`${line.productId}:${size}`) ?? 0)]))
+      : null;
     const left = stock?.[line.size] ?? null;
     if (left !== null && left <= 0) {
       gone(`Size ${line.size} is sold out.`);
@@ -211,6 +217,9 @@ async function withCoupon(user: User, priced: PricedItems, couponCode: string | 
 const loadItems = cache(async () => {
   const user = await getCurrentUser();
   const { lines, coupon } = user ? await accountCart(user._id) : { lines: await guestLines(), coupon: null };
+  // Holds run out without anything running on a timer, so a cart with items gives back any that have
+  // first. After the cookies are read: a page being prebuilt can't read the time.
+  if (lines.length > 0) await releaseExpiredHolds();
   return { user, coupon, priced: await priceItems(user, lines) };
 });
 

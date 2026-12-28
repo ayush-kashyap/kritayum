@@ -88,6 +88,11 @@ export type CancelReason = keyof typeof CANCEL_REASONS;
 export const isCancelReason = (value: unknown): value is CancelReason =>
   typeof value === "string" && Object.hasOwn(CANCEL_REASONS, value);
 
+// Paying online, an order's pieces are held for it this long while the customer pays. Paid in time,
+// it's placed; after that the pieces go back to the shop, and a payment that still comes is placed
+// only if they're still there (otherwise it's refunded).
+export const STOCK_HOLD_MINUTES = 5;
+
 // Refunds owed on cancelled orders paid online: due until the shop marks them refunded
 export const REFUND_STATUSES = ["due", "refunded"] as const;
 export type RefundStatus = (typeof REFUND_STATUSES)[number];
@@ -141,9 +146,22 @@ export const isRequestReason = (value: unknown): value is RequestReason =>
 // The longest the customer's own words about it can be, in characters
 export const REQUEST_DETAILS_MAX = 500;
 
-// Where a request is. For now the shop takes it from there by email; more steps can come later.
-export const REQUEST_STATUSES = ["requested"] as const;
+// Where a request is. The shop approves or declines it in the admin panel, then completes it once the
+// piece is back (a return, with its refund) or the new piece is sent (a replacement).
+export const REQUEST_STATUSES = ["requested", "approved", "declined", "completed"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+// Requests the shop still has to act on
+export const OPEN_REQUEST_STATUSES: RequestStatus[] = ["requested", "approved"];
+
+// A request's status as a heading, like "Return approved"
+export function requestTitle(kind: RequestKind, status: RequestStatus) {
+  if (status === "completed") return kind === "return" ? "Returned" : "Replacement sent";
+  return `${REQUEST_KIND_NAMES[kind]} ${status}`;
+}
+
+// The longest the shop's note on a request can be, in characters
+export const REQUEST_NOTE_MAX = 300;
 
 // A return or replacement asked for, as the order page shows it
 export type OrderRequestView = {
@@ -157,6 +175,12 @@ export type OrderRequestView = {
   status: RequestStatus;
   // When it was asked for, as an ISO date
   requestedAt: string;
+  // The shop's note to the customer about it; empty when none
+  note: string;
+  // When the shop last changed it, as an ISO date
+  updatedAt: string | null;
+  // For a completed return: the money sent back for it
+  refund: { amount: number; status: RefundStatus; refundedAt: string | null } | null;
 };
 
 // One item of an order: a product bought in one size. Prices are in rupees, per piece.

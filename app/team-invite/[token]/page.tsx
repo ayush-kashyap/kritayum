@@ -30,8 +30,8 @@ function Invitation({ invite }: { invite: InviteView }) {
       <h1 className="text-2xl font-bold text-balance sm:text-3xl">{invite.from ? `Your new role: ${role.label}` : "Join the Kritayum team"}</h1>
       <p className="mt-2 text-balance text-foreground/70">
         {invite.from
-          ? `${invite.invitedBy} has given you the ${role.label} role. You're ${ROLES[invite.from].label} until you accept it.`
-          : `${invite.invitedBy} has added you to the team as ${role.label}.`}
+          ? `You've been given the ${role.label} role by ${invite.invitedBy}. You're ${ROLES[invite.from].label} until you accept it.`
+          : `You've been added to the team as ${role.label} by ${invite.invitedBy}.`}
       </p>
       <p className="mt-3 text-sm text-balance text-foreground/70">{role.description}</p>
       <p className="mt-3 font-bold wrap-break-word">{invite.email}</p>

@@ -1,10 +1,12 @@
 import { isDatabaseUnavailable } from "@/app/lib/db";
-import { unavailableResponse } from "@/app/lib/http";
+import { crossSiteResponse, fromAnotherSite, unavailableResponse } from "@/app/lib/http";
 import { deleteSession } from "@/app/lib/session";
 
 // Ends the session on the server and clears the cookie. The cookie is SameSite=Lax, so
-// browsers don't send it with POSTs from other websites, which can't sign anyone out.
-export async function POST() {
+// browsers don't send it with POSTs from other websites, which can't sign anyone out; browsers that
+// say another website sent the request are refused as well.
+export async function POST(request: Request) {
+  if (fromAnotherSite(request.headers)) return crossSiteResponse();
   try {
     await deleteSession();
   } catch (error) {

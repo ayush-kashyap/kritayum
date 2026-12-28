@@ -3,8 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { User } from "lucide-react";
-import logo from "@/app/assets/logo.svg";
-import logoCream from "@/app/assets/logo_cream.svg";
+import logo from "@/app/assets/logo.png";
+import logoCream from "@/app/assets/logo_cream.png";
 import AccountMenu from "@/app/components/account-menu";
 import PasswordGate from "@/app/components/password-gate";
 import ThemeToggle from "@/app/components/theme-toggle";
@@ -87,8 +87,14 @@ export default function AdminLayout({ children }: LayoutProps<"/v1/admin">) {
             className="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring lg:gap-3"
           >
             {/* The same size and nudge as the shop's logo (see site-header.tsx) */}
-            <Image className="h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:hidden" src={logo} alt="Kritayum" />
-            <Image className="hidden h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:block" src={logoCream} alt="Kritayum" />
+            <Image className="h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:hidden" src={logo} height={60} loading="eager" alt="Kritayum" />
+            <Image
+              className="hidden h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:block"
+              src={logoCream}
+              height={60}
+              loading="eager"
+              alt="Kritayum"
+            />
             {/* On phones the role beside the profile menu takes its place, so the header fits */}
             <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-bold tracking-wider text-primary-foreground uppercase max-sm:hidden lg:px-2.5 lg:text-sm">
               Admin

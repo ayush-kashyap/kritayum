@@ -247,7 +247,7 @@ export type WantedSize = {
 };
 
 // The sold-out sizes customers are waiting for, most wanted first, and how many were emailed lately
-export async function restockDemand(limit = 20) {
+export async function restockDemand(limit = 100) {
   await requireDatabase();
   const [wanted, [totals], emailed] = await Promise.all([
     RestockRequestModel.aggregate<{ _id: { product: Types.ObjectId; size: string }; waiting: number; since: Date }>([

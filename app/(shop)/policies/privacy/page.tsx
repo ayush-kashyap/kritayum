@@ -8,6 +8,7 @@ import { EmailLink, PolicyList, PolicyNote, PolicyPage, PolicySection, policyLin
 export const metadata: Metadata = {
   title: "Privacy policy | Kritayum",
   description: "What Kritayum collects, why, who we share it with, how long we keep it, and your choices.",
+  alternates: { canonical: "/policies/privacy" },
 };
 
 const SECTIONS = [
@@ -77,6 +78,15 @@ export default async function PrivacyPolicyPage() {
           </li>
           <li>
             <b>Designs you upload</b> for custom prints, with any instructions you add.
+          </li>
+          <li>
+            <b>Checkout visits:</b> when you open checkout while signed in, we note the day, how many pieces were in your bag and its
+            total, and whether you started paying online or placed the order. This shows us how many people reach checkout and
+            order.
+          </li>
+          <li>
+            <b>Back-in-stock requests:</b> the product and size you ask us to tell you about. When it&apos;s back, we send you one email
+            about it.
           </li>
           <li>
             <b>Emails:</b> which of our emails were sent to you and whether they were delivered, and whether you&apos;ve unsubscribed.
@@ -173,6 +183,12 @@ export default async function PrivacyPolicyPage() {
       <PolicySection id="keep" title="How long we keep it">
         <PolicyList>
           <li>Your account, addresses and bag: until you delete your account.</li>
+          <li>Designs you upload: until you delete your account. Designs printed on an order are kept with the order.</li>
+          <li>Checkout visits: 180 days, or until you delete your account.</li>
+          <li>
+            Back-in-stock requests: until you cancel them or delete your account. Once we&apos;ve emailed you about one, it&apos;s
+            deleted 30 days later.
+          </li>
           <li>
             Orders: kept after you delete your account, for our accounts, tax records and any questions about an order. They&apos;re no
             longer linked to a sign-in.

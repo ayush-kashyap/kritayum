@@ -10,6 +10,7 @@ import { EmailLink, PolicyList, PolicyNote, PolicyPage, PolicySection, policyLin
 export const metadata: Metadata = {
   title: "Cancellations, returns and refunds | Kritayum",
   description: "When a Kritayum order can be cancelled, how returns and replacements work, and how refunds are paid.",
+  alternates: { canonical: "/policies/returns" },
 };
 
 const SECTIONS = [

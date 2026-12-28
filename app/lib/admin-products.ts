@@ -1,8 +1,11 @@
 import "server-only";
 import { Error as MongooseError, type HydratedDocument } from "mongoose";
+import { after } from "next/server";
 import { fieldErrorsFrom, fieldErrorsResponse } from "@/app/lib/admin";
 import { OBJECT_ID } from "@/app/lib/cart-lines";
 import { isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
+import { CouponModel } from "@/app/models/coupon";
+import { OrderModel } from "@/app/models/order";
 import { ProductModel, type Product } from "@/app/models/product";
 import { findCategory, isProductCategory, type MenuCategory } from "./category-tree";
 import {
@@ -20,7 +23,7 @@ import { RETURN_POLICIES, type ReturnPolicy } from "./product-view";
 import { MAX_STOCK } from "./stock";
 import { isSizeSystem, MEASURED_ON, SIZE_UNITS, sizeChartFor, tidyMeasurement, tidySizeLabel, type SizeChart } from "./size-chart";
 import { showProductChangesNow } from "./products";
-import { emailBackInStockLater } from "./restock";
+import { deleteStoredFiles } from "./r2";
 
 // Products as the admin panel lists, adds, edits and deletes them
 
@@ -382,11 +385,8 @@ export async function saveProduct(
     if (isDuplicateKeyError(error)) return fieldErrorsResponse({ slug: SLUG_TAKEN });
     throw error;
   }
-  // Whoever was waiting for a size that's back now hears so
-  const restockAfterSave = () => emailBackInStockLater([String(product._id)]);
   if (stockMoves.length === 0) {
     showProductChangesNow();
-    await restockAfterSave();
     return Response.json({ product: toAdminProduct(product.toObject()) }, { status });
   }
   for (const { size, set, add } of stockMoves) {
@@ -398,7 +398,6 @@ export async function saveProduct(
   // Kept within the rule for each size's count
   await ProductModel.updateOne({ _id: product._id }, { $min: { "stock.$[].quantity": MAX_STOCK } });
   showProductChangesNow();
-  await restockAfterSave();
   const saved = await ProductModel.findById(product._id).lean();
   return Response.json({ product: toAdminProduct(saved ?? product.toObject()) }, { status });
 }
@@ -470,4 +469,49 @@ export async function latestAdminProducts(limit: number) {
   await requireDatabase();
   const rows = await ProductModel.find().sort({ createdAt: -1, _id: -1 }).limit(limit).lean<ProductRow[]>();
   return rows.map(toAdminProduct);
+}
+
+type PhotoRow = { images?: string[]; customisation?: { areas?: { spot?: { image?: string | null } | null }[] | null } | null };
+
+// The photo keys a product uses: its photos, and the photos its print places are marked on
+const photoKeysOf = (row: PhotoRow) =>
+  [...(row.images ?? []), ...(row.customisation?.areas ?? []).map((area) => area.spot?.image ?? "")].flatMap((saved) => productPhotoKey(saved) ?? []);
+
+// Of these photo keys, the ones no product and no order uses, saved as the key or as an older full
+// address ending in it, so they can be deleted
+async function unusedPhotos(keys: string[]) {
+  if (keys.length === 0) return [];
+  const anyOf = keys.map((key) => new RegExp(`(?:^|/)${escapeRegex(key)}$`));
+  const [products, orderImages] = await Promise.all([
+    ProductModel.find(
+      { $or: [{ images: { $in: anyOf } }, { "customisation.areas.spot.image": { $in: anyOf } }] },
+      { images: 1, "customisation.areas.spot.image": 1 },
+    ).lean<PhotoRow[]>(),
+    OrderModel.distinct("items.image", { "items.image": { $in: anyOf } }),
+  ]);
+  const used = new Set([
+    ...products.flatMap(photoKeysOf),
+    ...orderImages.flatMap((saved) => (typeof saved === "string" ? (productPhotoKey(saved) ?? []) : [])),
+  ]);
+  return keys.filter((key) => !used.has(key));
+}
+
+// Deletes a product for good. Coupons for chosen products stop listing it, and once the answer has
+// gone, its photos that no other product and no order uses are deleted from R2 (a failure is
+// logged). Carts that hold it show it as no longer available. false when there's no such product.
+export async function deleteProduct(id: string) {
+  if (!OBJECT_ID.test(id)) return false;
+  await requireDatabase();
+  const product = await ProductModel.findOneAndDelete({ _id: id }).select({ images: 1, "customisation.areas.spot.image": 1 }).lean<PhotoRow>();
+  if (!product) return false;
+  await CouponModel.updateMany({ products: id }, { $pull: { products: id } });
+  const keys = [...new Set(photoKeysOf(product))];
+  after(async () => {
+    try {
+      await deleteStoredFiles(await unusedPhotos(keys));
+    } catch (error) {
+      console.error(`Couldn't delete the photos of deleted product ${id}:`, error);
+    }
+  });
+  return true;
 }

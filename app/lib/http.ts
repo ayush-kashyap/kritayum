@@ -20,17 +20,39 @@ export async function readJsonBody(request: Request): Promise<Record<string, unk
   return Response.json({ error: "The request body isn't a valid JSON object" }, { status: 400 });
 }
 
-// The visitor's IP address, for limits per address. The site runs behind one proxy, nginx on the
-// server, which adds the address it was connected from to the end of x-forwarded-for. Anything
-// before that came from the visitor and could be made up, so only the last entry counts. Putting
-// another proxy in front (a CDN or load balancer) means taking the entry that one adds instead.
+// Whether the browser says another website's page sent the request (a form or a script posting
+// here). Browsers set Sec-Fetch-Site themselves, and pages can't change it. Requests without it
+// (older browsers) are let through: they still need the session cookie, which browsers don't send
+// with other websites' posts (SameSite=Lax). "none" is the visitor's own doing, like a bookmark.
+export function fromAnotherSite(requestHeaders: Headers) {
+  const site = requestHeaders.get("sec-fetch-site");
+  return site !== null && site !== "same-origin" && site !== "none";
+}
+
+// The answer to a request another website's page sent
+export function crossSiteResponse() {
+  return Response.json({ error: "This can only be done on Kritayum's own pages.", reason: "cross-site" }, { status: 403 });
+}
+
+// How many proxies in front of the app add to x-forwarded-for, set with TRUSTED_PROXY_HOPS: 1 (the
+// default) when only one proxy reaches the app, more behind a CDN that adds its own entry after the
+// visitor's (like CloudFront in front of a load balancer)
+function proxyHops() {
+  const hops = Number(process.env.TRUSTED_PROXY_HOPS);
+  return Number.isInteger(hops) && hops >= 1 && hops <= 5 ? hops : 1;
+}
+
+// The visitor's IP address, for limits per address. Each proxy adds the address it was connected
+// from to the end of x-forwarded-for; anything before the entries they added came from the visitor
+// and could be made up, so the entry the first trusted proxy added counts (see proxyHops).
 export function clientIp(request: Request) {
-  const forwarded = request.headers
-    .get("x-forwarded-for")
-    ?.split(",")
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .at(-1);
+  const entries =
+    request.headers
+      .get("x-forwarded-for")
+      ?.split(",")
+      .map((part) => part.trim())
+      .filter(Boolean) ?? [];
+  const forwarded = entries[Math.max(0, entries.length - proxyHops())];
   return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 

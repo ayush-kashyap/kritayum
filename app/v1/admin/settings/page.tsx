@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { CircleAlert } from "lucide-react";
 import { Loading, PageHeading, SectionSkeleton } from "@/app/(shop)/account/account-ui";
 import { loadAdmin } from "@/app/lib/admin";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { getShopSettings } from "@/app/lib/shop-settings";
 import { canUse } from "@/app/lib/staff-roles";
+import { missingLaunchDetails } from "@/app/lib/store-details";
 import { AdminUnavailable } from "../admin-ui";
 import StoreDetailsForm from "./store-details-form";
 
@@ -21,7 +23,18 @@ async function Settings() {
   });
   if (!settings) return <AdminUnavailable />;
   const { cancellationCharge, ...details } = settings;
-  return <StoreDetailsForm details={details} cancellationCharge={cancellationCharge} canOpenOrders={canUse(admin.role, "orders")} />;
+  const missing = missingLaunchDetails(details);
+  return (
+    <>
+      {missing.length > 0 && (
+        <p role="status" className="mb-6 flex items-start gap-2 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          Add your legal details before launch: {missing.join(", ")}.
+        </p>
+      )}
+      <StoreDetailsForm details={details} cancellationCharge={cancellationCharge} canOpenOrders={canUse(admin.role, "orders")} />
+    </>
+  );
 }
 
 export default function SettingsPage() {

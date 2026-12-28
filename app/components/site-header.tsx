@@ -2,12 +2,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { User } from "lucide-react";
-import logo from "@/app/assets/logo.svg";
-import logoCream from "@/app/assets/logo_cream.svg";
+import logo from "@/app/assets/logo.png";
+import logoCream from "@/app/assets/logo_cream.png";
 import { getStaffAccess } from "@/app/lib/admin";
 import { canUse, roleText } from "@/app/lib/staff-roles";
 import { getCartCount } from "@/app/lib/cart";
 import { getCategoryTree } from "@/app/lib/categories";
+import { menuTopItems } from "@/app/lib/category-tree";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { getCurrentUser, hasSessionCookie } from "@/app/lib/session";
 import AccountMenu, { type HeaderAccount } from "./account-menu";
@@ -70,12 +71,13 @@ async function HeaderCartLink() {
   return <CartLink count={await cartCount()} />;
 }
 
-// The menu, from the shop's categories. Both read one cached copy, built into the page.
+// The menu, from the shop's categories. Both read one cached copy, built into the page. Top items
+// that can't hold products are left out (see menuTopItems).
 async function HeaderMobileMenu() {
-  return <MobileMenu categories={await getCategoryTree()} />;
+  return <MobileMenu categories={menuTopItems(await getCategoryTree())} />;
 }
 async function HeaderMegaMenu() {
-  return <MegaMenu categories={await getCategoryTree()} />;
+  return <MegaMenu categories={menuTopItems(await getCategoryTree())} />;
 }
 
 // The box shows straight away; on the search page, what was searched for fills in a moment later
@@ -106,11 +108,19 @@ export default function SiteHeader() {
             <HeaderMobileMenu />
           </Suspense>
           <Link href="/" className="shrink-0">
-            {/* Lazy loading means only the visible logo is downloaded. Without a max-width the logo
-                counts at its full width, so the search box gives way rather than sliding under it.
-                Exactly centred, the tall K makes the wordmark look high, so it sits 5% lower (2–3px). */}
-            <Image className="h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:hidden" src={logo} alt="Kritayum" />
-            <Image className="hidden h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:block" src={logoCream} alt="Kritayum" />
+            {/* At the top of every page, so loaded at once rather than lazily: both are small, and the
+                theme picks which shows. height is its largest (lg:h-15), so the files sent are no
+                bigger than that needs. Without a max-width the logo counts at its full width, so the
+                search box gives way rather than sliding under it. Exactly centred, the tall K makes the
+                wordmark look high, so it sits 5% lower (2–3px). */}
+            <Image className="h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:hidden" src={logo} height={60} loading="eager" alt="Kritayum" />
+            <Image
+              className="hidden h-10 w-auto max-w-none translate-y-[5%] lg:h-15 dark:block"
+              src={logoCream}
+              height={60}
+              loading="eager"
+              alt="Kritayum"
+            />
           </Link>
         </div>
 

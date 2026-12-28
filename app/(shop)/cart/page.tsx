@@ -62,6 +62,7 @@ function PriceSummary({ cart, offers }: { cart: Cart; offers: CouponOffer[] }) {
           <dd>{formatRupees(cart.total)}</dd>
         </div>
       </dl>
+      <p className="mt-1 text-right text-xs text-muted-foreground">Inclusive of all taxes</p>
 
       {(cart.delivery > 0 || cart.shippingWaived > 0 || saved > 0) && (
         <div className="mt-4 space-y-1 rounded-xl bg-primary/10 px-4 py-3 text-sm text-foreground">

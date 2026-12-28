@@ -3,11 +3,12 @@ import Link from "next/link";
 import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { Banknote, Truck } from "lucide-react";
-import logo from "@/app/assets/logo.svg";
-import logoCream from "@/app/assets/logo_cream.svg";
+import logo from "@/app/assets/logo.png";
+import logoCream from "@/app/assets/logo_cream.png";
 import { POLICY_PAGES } from "@/app/(shop)/policies/policy-links";
 import { adminMenuPath } from "@/app/lib/admin-links";
 import { getCategoryTree } from "@/app/lib/categories";
+import { menuTopItems } from "@/app/lib/category-tree";
 import { CONTACTS } from "@/app/lib/site";
 import { AdminEditLink } from "./admin-edit";
 import LeavingSiteLink from "./leaving-site-link";
@@ -30,9 +31,9 @@ async function currentYear() {
   return new Date().getFullYear();
 }
 
-// The menu's top items, from the same cached copy as the header's menu
+// The menu's top items, from the same cached copy as the header's menu, as the menu shows them
 async function ShopLinks() {
-  const categories = await getCategoryTree();
+  const categories = menuTopItems(await getCategoryTree());
   return categories.map((category) => (
     <li key={category.path}>
       <Link href={category.path} className={linkClass}>
@@ -49,8 +50,9 @@ export default async function SiteFooter() {
       <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-6 gap-y-10 px-4 pt-12 pb-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)] lg:gap-x-10">
         <div className="col-span-2 lg:col-span-1">
           <Link href="/" className="inline-block">
-            <Image className="h-12 w-auto dark:hidden" src={logo} alt="Kritayum home" />
-            <Image className="hidden h-12 w-auto dark:block" src={logoCream} alt="Kritayum home" />
+            {/* Lazy, so only the one the theme shows is downloaded */}
+            <Image className="h-12 w-auto dark:hidden" src={logo} height={48} alt="Kritayum home" />
+            <Image className="hidden h-12 w-auto dark:block" src={logoCream} height={48} alt="Kritayum home" />
           </Link>
           <p className="mt-3 max-w-sm leading-relaxed text-foreground/80">
             Clothing for every day, and T-shirts and apparel printed on demand with your own design.

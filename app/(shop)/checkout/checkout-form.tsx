@@ -11,7 +11,7 @@ import { GENERIC_ERROR, sendJson } from "@/app/lib/api-client";
 import type { Cart } from "@/app/lib/cart";
 import { cartItemKey, formatRupees } from "@/app/lib/cart-rules";
 import { printPlaces } from "@/app/lib/custom-print";
-import type { PaymentMethod } from "@/app/lib/order-rules";
+import { STOCK_HOLD_MINUTES, type PaymentMethod } from "@/app/lib/order-rules";
 import { formatPhone } from "../account/account-ui";
 import { AddressDialog } from "../account/addresses/address-book";
 import type { Account } from "../account/load-account";
@@ -41,7 +41,16 @@ type RazorpayOptions = {
   theme?: { color: string };
   handler: (answer: RazorpayAnswer) => void;
   modal?: { ondismiss?: () => void };
+  // Seconds until the window closes by itself
+  timeout?: number;
 };
+
+// The payment window closes a little before the order's hold on its pieces ends (see stock-holds.ts),
+// so a payment isn't started after it
+const PAYMENT_WINDOW_SECONDS = STOCK_HOLD_MINUTES * 60 - 30;
+
+// Answers after which the page shows the cart and addresses as they are now, for a new order
+const RELOAD_REASONS = new Set(["cart-changed", "address-gone", "empty-cart", "cancelled", "offers-used"]);
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayOptions) => RazorpayWindow;
@@ -170,6 +179,7 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
       prefill: answer.prefill,
       // Mocha, the shop's brand colour
       theme: { color: "#5b4035" },
+      timeout: PAYMENT_WINDOW_SECONDS,
       handler: (paid) => {
         setBusy("confirming");
         void sendJson(`/api/orders/${number}/payment`, "POST", {
@@ -183,12 +193,17 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
           }
           setBusy(null);
           setError(data.error ?? GENERIC_ERROR);
+          // Paid too late to keep: it's refunded, and checking out again starts a new order
+          if (data.reason === "refunded") {
+            checkoutKey.current = null;
+            router.refresh();
+          }
         });
       },
       modal: {
         ondismiss: () => {
           setBusy(null);
-          setError("The payment wasn't finished, so your order isn't placed yet. Try again, or choose cash on delivery.");
+          setError(`Payment not finished. Your items are held for ${STOCK_HOLD_MINUTES} minutes: try again, or choose cash on delivery.`);
         },
       },
     });
@@ -228,7 +243,7 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
     setBusy(null);
     setError(data.error ?? GENERIC_ERROR);
     // The cart or the addresses changed: show them as they are now
-    if (data.reason === "cart-changed" || data.reason === "address-gone" || data.reason === "empty-cart") {
+    if (data.reason && RELOAD_REASONS.has(data.reason)) {
       checkoutKey.current = null;
       router.refresh();
     }
@@ -411,6 +426,7 @@ export default function CheckoutForm({ cart, account, onlinePayments, locationSe
               <dd>{formatRupees(cart.total)}</dd>
             </div>
           </dl>
+          <p className="mt-1 text-right text-xs text-muted-foreground">Inclusive of all taxes</p>
           {cart.coupon?.problem && (
             <p className="mt-3 rounded-xl border border-dashed px-4 py-3 text-sm text-foreground">
               Coupon {cart.coupon.code} isn&apos;t on this order: {cart.coupon.problem}{" "}

@@ -4,6 +4,7 @@ import { Error as MongooseError, Types } from "mongoose";
 import { fieldErrorsFrom, fieldErrorsResponse } from "@/app/lib/admin";
 import { isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
 import { CategoryModel } from "@/app/models/category";
+import { CouponModel } from "@/app/models/coupon";
 import { ProductModel } from "@/app/models/product";
 import { CATEGORIES_TAG } from "./categories";
 import { MAX_CATEGORY_DEPTH, type AdminMenu, type AdminMenuCategory } from "./category-tree";
@@ -210,7 +211,7 @@ export async function addCategory(parentId: string | null, input: ReturnType<typ
 }
 
 // Changes a category's details. A new slug changes its address and its categories' addresses, and
-// the products listed there move with it.
+// the products listed there, and coupons for those categories, move with it.
 export async function updateCategory(id: string, input: ReturnType<typeof readCategoryInput>) {
   if (Object.keys(input.fields).length > 0) return fieldErrorsResponse(input.fields);
   await requireDatabase();
@@ -242,9 +243,25 @@ export async function updateCategory(id: string, input: ReturnType<typeof readCa
       moved = products.length;
       showProductChangesNow();
     }
+    await moveCouponCategories(oldPath, newPath);
   }
   showMenuChangesNow();
   return Response.json({ id, path: newPath ?? null, movedProducts: moved });
+}
+
+// Points coupons for the category at oldPath, or anywhere under it, at the same place under newPath
+async function moveCouponCategories(oldPath: string, newPath: string) {
+  const under = new RegExp(`^${escapeRegex(oldPath)}(?:/|$)`);
+  const coupons = await CouponModel.find({ categories: under }).select({ categories: 1 }).lean<{ _id: unknown; categories: string[] }[]>();
+  if (coupons.length === 0) return;
+  await CouponModel.bulkWrite(
+    coupons.map(({ _id, categories }) => ({
+      updateOne: {
+        filter: { _id },
+        update: { $set: { categories: [...new Set(categories.map((path) => (under.test(path) ? newPath + path.slice(oldPath.length) : path)))] } },
+      },
+    })),
+  );
 }
 
 // Moves a category one place up or down among its siblings

@@ -111,6 +111,20 @@ export function isProductCategory(tree: MenuCategory[], path: string) {
   return Boolean(found && found.trail.length > 1 && found.category.children.length === 0);
 }
 
+// Top items the shop fills itself, as no product can be listed in a top item (see
+// isProductCategory): the built-in menu's Newly Arrived has the newest products, and Sale those
+// whose price is below their MRP. They go by address, so changing either's slug in the menu editor
+// makes it an ordinary category.
+const SHOP_LISTS = { "/newly-arrived": "newest", "/sale": "on-sale" } as const;
+export type ShopList = (typeof SHOP_LISTS)[keyof typeof SHOP_LISTS];
+
+export const shopListAt = (path: string): ShopList | null => (Object.hasOwn(SHOP_LISTS, path) ? SHOP_LISTS[path as keyof typeof SHOP_LISTS] : null);
+
+// The top items the menus, the footer and search show: those with categories under them, and the
+// shop's own lists. Any other top item can't hold products, so its page would always be empty. It
+// shows again once the menu editor gives it a category, and its page still opens at its address.
+export const menuTopItems = (tree: MenuCategory[]) => tree.filter((item) => item.children.length > 0 || shopListAt(item.path) !== null);
+
 // "Women › Western Wear › Tops" for /women/western-wear/tops, or null when it isn't in the menu
 export function categoryLabel(tree: MenuCategory[], path: string) {
   const found = findCategory(tree, path);

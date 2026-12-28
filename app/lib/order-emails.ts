@@ -5,12 +5,15 @@ import { printPlaces, type PrintArea } from "@/app/lib/custom-print";
 import { requireDatabase } from "@/app/lib/db";
 import {
   renderCancellationNoticeEmail,
+  renderCustomerCancelledEmail,
+  renderRefundSentEmail,
   renderDeliveredEmail,
   renderOrderAlertEmail,
   renderOrderPlacedEmail,
   renderOutForDeliveryEmail,
   renderRequestEmail,
   renderRequestNoticeEmail,
+  renderRequestUpdateEmail,
   renderShippedEmail,
   renderShopCancelledEmail,
   renderTrackingEmail,
@@ -20,7 +23,7 @@ import {
 } from "@/app/lib/emails/order-email";
 import { sendEmail } from "@/app/lib/mail";
 import { alertOwners } from "@/app/lib/owner-alerts";
-import { CANCEL_REASONS, formatOrderDate, isCancelReason, ORDER_STATUS_NAMES, type PlacedStatus } from "@/app/lib/order-rules";
+import { CANCEL_REASONS, formatOrderDate, isCancelReason, ORDER_STATUS_NAMES, type PlacedStatus, type RequestKind } from "@/app/lib/order-rules";
 import { currentProductsFor, itemReturns, returnDeadline } from "@/app/lib/orders";
 import { imageUrl, type ProductReturns } from "@/app/lib/product-view";
 import { readShipment } from "@/app/lib/shipment";
@@ -40,7 +43,14 @@ const orderUrl = (origin: string | null, number: string) => (origin ? `${origin}
 
 type OrderRecord = Order & { _id: Types.ObjectId; createdAt: Date };
 
-function emailItem(item: Order["items"][number]): EmailOrderItem {
+// What an email shows of an item
+type ItemFields = Pick<Order["items"][number], "name" | "size" | "quantity" | "price" | "mrp"> & {
+  colour?: string | null;
+  image?: string | null;
+  design?: { prints: unknown[] } | null;
+};
+
+function emailItem(item: ItemFields): EmailOrderItem {
   return {
     name: item.name,
     colour: item.colour ?? null,
@@ -163,13 +173,58 @@ export async function emailRequestLater({ order, item, request, returns, custome
   });
 }
 
-// Tells support and the owners, once this response is sent, that a customer cancelled. Failures are logged.
+// Tells the customer, once this response is sent, that the shop approved, declined or completed
+// their return or replacement request. key makes each change go once. Failures are logged.
+export async function emailRequestUpdateLater({ order, item, kind, status, note, refund, key }: {
+  order: { number: string; user: Types.ObjectId };
+  item: ItemFields;
+  kind: RequestKind;
+  status: "approved" | "declined" | "completed";
+  note: string;
+  refund: number | null;
+  key: string;
+}) {
+  const origin = await siteOrigin();
+  after(async () => {
+    try {
+      const customer = await UserModel.findById(order.user, { name: 1, email: 1 }).lean();
+      if (!customer?.email) return;
+      const email = renderRequestUpdateEmail({
+        orderNumber: order.number,
+        item: emailItem(item),
+        kind,
+        status,
+        note,
+        refund,
+        name: customer.name ?? null,
+        orderUrl: orderUrl(origin, order.number),
+        supportEmail: SUPPORT_EMAIL,
+      });
+      await sendEmail({ from: ORDERS_FROM, to: customer.email, replyTo: SUPPORT_EMAIL, ...email }, key);
+    } catch (error) {
+      console.error(`Couldn't email the customer about the request on order ${order.number}:`, error);
+    }
+  });
+}
+
+// Tells the customer, support and the owners, once this response is sent, that a customer cancelled.
+// Failures are logged.
 export async function emailCancellationLater({ order, cancellation, refund, customer }: {
   order: OrderRecord;
   cancellation: { reason?: string; charge: number; statusBefore: PlacedStatus };
   refund: { amount: number } | null;
   customer: { name: string | null; email: string };
 }) {
+  const [origin, { refundDays }] = await Promise.all([siteOrigin(), getPolicyFacts()]);
+  const toCustomer = renderCustomerCancelledEmail({
+    order: emailOrder(order),
+    name: customer.name,
+    orderUrl: orderUrl(origin, order.number),
+    supportEmail: SUPPORT_EMAIL,
+    charge: cancellation.charge,
+    refund: refund?.amount ?? null,
+    refundWithin: refundDays !== null ? dayCount(refundDays) : null,
+  });
   const reason = cancellation.reason && isCancelReason(cancellation.reason) ? CANCEL_REASONS[cancellation.reason] : null;
   const email = renderCancellationNoticeEmail({
     order: emailOrder(order),
@@ -180,10 +235,12 @@ export async function emailCancellationLater({ order, cancellation, refund, cust
     customer,
   });
   after(async () => {
-    const [toShop, toOwners] = await Promise.allSettled([
+    const [toShop, toOwners, toBuyer] = await Promise.allSettled([
       sendEmail({ from: ORDERS_FROM, to: SUPPORT_EMAIL, replyTo: customer.email, ...email }, `cancelled-${order.number}`),
       alertOwners({ ...email, replyTo: customer.email }, `cancelled-${order.number}`),
+      sendEmail({ from: ORDERS_FROM, to: customer.email, replyTo: SUPPORT_EMAIL, ...toCustomer }, `you-cancelled-${order.number}`),
     ]);
+    if (toBuyer.status === "rejected") console.error(`Couldn't email the customer that order ${order.number} was cancelled:`, toBuyer.reason);
     if (toShop.status === "rejected") console.error(`Couldn't email ${SUPPORT_EMAIL} that order ${order.number} was cancelled:`, toShop.reason);
     if (toOwners.status === "rejected") console.error(`Couldn't alert the owners that order ${order.number} was cancelled:`, toOwners.reason);
   });
@@ -264,6 +321,37 @@ export async function emailShopCancelledLater(order: { _id: Types.ObjectId; numb
       await sendEmail({ from: ORDERS_FROM, to: customer.email, replyTo: SUPPORT_EMAIL, ...email }, `shop-cancelled-${row.number}`);
     } catch (error) {
       console.error(`Couldn't email the customer about order ${order.number} (cancelled by the shop):`, error);
+    }
+  });
+}
+
+// Tells the customer, once this response is sent, that the shop sent their refund. what: the item
+// it's for, for a return's refund. key: so each refund is only emailed once. Failures are logged.
+export async function emailRefundSentLater({ order, amount, viaRazorpay, what, key }: {
+  order: { number: string; user: Types.ObjectId };
+  amount: number;
+  viaRazorpay: boolean;
+  what: string | null;
+  key: string;
+}) {
+  const origin = await siteOrigin();
+  after(async () => {
+    try {
+      await requireDatabase();
+      const customer = await UserModel.findById(order.user, { name: 1, email: 1 }).lean();
+      if (!customer?.email) return;
+      const email = renderRefundSentEmail({
+        orderNumber: order.number,
+        amount,
+        viaRazorpay,
+        what,
+        name: customer.name,
+        orderUrl: orderUrl(origin, order.number),
+        supportEmail: SUPPORT_EMAIL,
+      });
+      await sendEmail({ from: ORDERS_FROM, to: customer.email, replyTo: SUPPORT_EMAIL, ...email }, key);
+    } catch (error) {
+      console.error(`Couldn't email the customer about the refund for order ${order.number}:`, error);
     }
   });
 }

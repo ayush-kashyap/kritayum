@@ -6,7 +6,7 @@ import { Loading, PageHeading, Skeleton } from "@/app/(shop)/account/account-ui"
 import { loadAdmin } from "@/app/lib/admin";
 import { ADMIN_AREAS, AREA_LABELS, canUse, ROLES, type AdminArea, type StaffRole } from "@/app/lib/staff-roles";
 import { AdminUnavailable } from "./admin-ui";
-import { CouponsSection, EmailsSection, hasShopCards, OrdersSection, ProductsSection, SectionSkeleton, ShopCards } from "./dashboard";
+import { CouponsSection, EmailsSection, hasShopCards, LaunchWarning, OrdersSection, ProductsSection, SectionSkeleton, ShopCards } from "./dashboard";
 
 // In full: the layout's " | Kritayum admin" only reaches the pages in folders below it
 export const metadata: Metadata = { title: { absolute: "Overview | Kritayum admin" } };
@@ -74,6 +74,11 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/v1/admin">
   // One section per part of the panel the role includes; each loads on its own
   return (
     <div className="space-y-10">
+      {canUse(role, "settings") && (
+        <Suspense fallback={null}>
+          <LaunchWarning role={role} />
+        </Suspense>
+      )}
       <RoleCard role={role} denied={denied} viewing={role !== admin.realRole} />
       {canUse(role, "orders") && (
         <Suspense fallback={<SectionSkeleton />}>

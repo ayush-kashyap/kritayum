@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Database } from "lucide-react";
 import { Suspense } from "react";
+import { hasOrderUnderway, ORDER_UNDERWAY } from "@/app/lib/account-deletion";
 import { isDatabaseUnavailable } from "@/app/lib/db";
 import { countOrders } from "@/app/lib/orders";
 import { AccountUnavailable, Loading, PageHeading, Section, SectionSkeleton, formatPhone } from "../account-ui";
@@ -22,8 +23,9 @@ async function PrivacyDetails() {
   const account = await loadAccount("/account/privacy");
   if (!account) return <AccountUnavailable />;
   let orderCount: number;
+  let orderUnderway: boolean;
   try {
-    orderCount = await countOrders(account.id);
+    [orderCount, orderUnderway] = await Promise.all([countOrders(account.id), hasOrderUnderway(account.id)]);
   } catch (error) {
     if (isDatabaseUnavailable(error)) return <AccountUnavailable />;
     throw error;
@@ -93,7 +95,7 @@ async function PrivacyDetails() {
           ))}
         </dl>
       </Section>
-      <DeleteAccount email={account.email} />
+      <DeleteAccount email={account.email} blocked={orderUnderway ? ORDER_UNDERWAY : null} />
     </>
   );
 }

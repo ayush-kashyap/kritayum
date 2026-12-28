@@ -618,6 +618,24 @@ function SmallCard({
   );
 }
 
+// A warning at the top of the overview while details to fill in before launch are empty, for roles
+// with Settings, who can fill them in
+export async function LaunchWarning({ role }: { role: StaffRole }) {
+  if (!canUse(role, "settings")) return null;
+  const store = await attempt(emptyStoreDetails);
+  if (!store || store.launch === 0) return null;
+  return (
+    <Link
+      href="/v1/admin/settings"
+      className="flex items-center gap-2 rounded-xl bg-destructive/10 px-4 py-3 text-sm font-bold text-destructive hover:bg-destructive/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+      Add your legal details before launch.
+      <ArrowRight className="ml-auto size-4 shrink-0" aria-hidden="true" />
+    </Link>
+  );
+}
+
 // Whether the role gets any of the small cards
 export const hasShopCards = (role: StaffRole) => canUse(role, "team") || canUse(role, "menu") || canUse(role, "settings");
 

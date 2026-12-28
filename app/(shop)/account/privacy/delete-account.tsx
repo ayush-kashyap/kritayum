@@ -13,8 +13,9 @@ type Step = "start" | "confirm" | "code";
 const outlineDangerClass = `${secondaryButtonClass} border-destructive text-destructive hover:bg-destructive/5`;
 
 // Deleting takes a code emailed to the account's address, so someone using a signed-in
-// device can't delete the account without access to the inbox too
-export default function DeleteAccount({ email }: { email: string }) {
+// device can't delete the account without access to the inbox too. blocked says why it can't be
+// deleted yet, like an order on its way, or is null; the server checks again.
+export default function DeleteAccount({ email, blocked }: { email: string; blocked: string | null }) {
   const [step, setStep] = useState<Step>("start");
   const [error, setError] = useState<string | null>(null);
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
@@ -54,12 +55,18 @@ export default function DeleteAccount({ email }: { email: string }) {
       headingId="delete-account"
     >
       <p className="text-foreground/80">
-        Deleting your account permanently removes your name, email address, personal details and saved addresses,
-        and signs you out on every device. Orders you&apos;ve placed aren&apos;t deleted. You can always create a new
-        account later with the same email.
+        Deleting your account permanently removes your name, email address, personal details, saved addresses and
+        custom-print designs, and signs you out on every device. Orders you&apos;ve placed, and the designs printed on
+        them, aren&apos;t deleted. You can always create a new account later with the same email.
       </p>
 
-      {step === "start" && (
+      {blocked && step === "start" && (
+        <p role="status" className="mt-5 text-sm font-bold text-foreground/80">
+          {blocked}
+        </p>
+      )}
+
+      {!blocked && step === "start" && (
         <button type="button" className={`${outlineDangerClass} mt-5`} onClick={() => setStep("confirm")}>
           Delete account
         </button>

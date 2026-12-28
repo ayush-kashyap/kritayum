@@ -10,6 +10,7 @@ import { EmailLink, PolicyPage, PolicySection, policyLinkClass } from "../policy
 export const metadata: Metadata = {
   title: "Contact us | Kritayum",
   description: "How to reach Kritayum about an order, a delivery, a return, a complaint or anything else.",
+  alternates: { canonical: "/policies/contact" },
 };
 
 function ContactCard({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
@@ -67,10 +68,11 @@ export default async function ContactPage() {
             {facts.grievanceOfficer && (
               <p>
                 Grievance officer: <b>{facts.grievanceOfficer}</b>
+                {facts.grievanceDesignation && <>, {facts.grievanceDesignation}</>}
               </p>
             )}
             <p>
-              <EmailLink email={SUPPORT_EMAIL} />
+              <EmailLink email={facts.grievanceEmail || SUPPORT_EMAIL} />
             </p>
             <p className="text-sm text-muted-foreground">We acknowledge complaints within 48 hours and aim to resolve them within a month.</p>
           </ContactCard>

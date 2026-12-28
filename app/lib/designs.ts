@@ -1,5 +1,6 @@
 import "server-only";
 import type { Types } from "mongoose";
+import { after } from "next/server";
 import { OBJECT_ID } from "@/app/lib/cart-lines";
 import {
   DESIGN_NOTE_MAX,
@@ -17,10 +18,20 @@ import {
   type PrintArea,
 } from "@/app/lib/custom-print";
 import { requireDatabase } from "@/app/lib/db";
-import { deleteStoredDesign, designUploadLink, designUrl, isDesignKeyOf, readStoredDesign } from "@/app/lib/r2";
+import {
+  deleteStoredDesign,
+  deleteStoredFiles,
+  designFolder,
+  designUploadLink,
+  designUrl,
+  isDesignKeyOf,
+  listStoredFiles,
+  readStoredDesign,
+} from "@/app/lib/r2";
 import { waitText } from "@/app/lib/http";
 import { LIMITS, takeRateLimits } from "@/app/lib/rate-limit";
 import { DesignModel } from "@/app/models/design";
+import { OrderModel } from "@/app/models/order";
 import { ProductModel } from "@/app/models/product";
 
 // Customers' own designs for custom prints. A design is uploaded straight from the browser to R2,
@@ -215,4 +226,27 @@ export function toDesignView(design: DesignRow, customisation: Customisation | n
 // adding it again works without uploading them again.
 export async function forgetDesign(id: string) {
   await DesignModel.deleteOne({ _id: id });
+}
+
+// When an account is deleted: deletes the customer's saved designs, then, once the answer has gone,
+// every image they uploaded (saved in a design or not) that none of their orders prints. Orders keep
+// theirs, for the shop's records. A file that can't be deleted is logged.
+export async function deleteAccountDesigns(userId: Types.ObjectId) {
+  await requireDatabase();
+  const owner = String(userId);
+  const designs = await DesignModel.find({ user: userId }, { "prints.key": 1 }).lean();
+  const printedKeys: unknown[] = await OrderModel.distinct("items.design.prints.key", { user: userId });
+  const printed = new Set(printedKeys.filter((key) => typeof key === "string"));
+  await DesignModel.deleteMany({ user: userId });
+  const saved = designs.flatMap((design) => design.prints.map(({ key }) => key));
+  after(async () => {
+    try {
+      const uploaded = await listStoredFiles(designFolder(owner));
+      const unused = [...new Set([...saved, ...uploaded])].filter((key) => isDesignKeyOf(key, owner) && !printed.has(key));
+      const failed = await deleteStoredFiles(unused);
+      if (failed > 0) console.error(`${failed} of ${unused.length} design images of a deleted account are still in R2`);
+    } catch (error) {
+      console.error("Couldn't delete the design images of a deleted account:", error);
+    }
+  });
 }

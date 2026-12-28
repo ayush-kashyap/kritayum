@@ -21,6 +21,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/orders/[num
     if (limited) return limited;
     const result = await confirmOnlinePayment(user, number, { razorpayOrderId, paymentId, signature });
     if (result === "paid") return Response.json({ status: "paid", number });
+    if (typeof result === "object") return Response.json({ error: result.refunded, reason: "refunded", number }, { status: 409 });
     if (result === "not-found") return Response.json({ error: "There's no order with that number", reason: "not-found" }, { status: 404 });
     return Response.json(
       {

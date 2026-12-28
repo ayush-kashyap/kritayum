@@ -1,12 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, Menu, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { ChevronDown, CircleHelp, Menu, Package, User, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { adminMenuPath } from "@/app/lib/admin-links";
 import type { MenuCategory } from "@/app/lib/category-tree";
 import { AdminEditLink } from "./admin-edit";
 import ThemeToggle from "./theme-toggle";
+
+// Below the categories: the customer's own pages and help
+const ACCOUNT_LINKS = [
+  { href: "/account", label: "Account", icon: User },
+  { href: "/account/orders", label: "Orders", icon: Package },
+  { href: "/help", label: "Help", icon: CircleHelp },
+];
 
 // Menu button and drop-down panel for screens too narrow for the full header menu. Top items with
 // categories under them open in place to show them.
@@ -15,21 +22,28 @@ export default function MobileMenu({ categories }: { categories: MenuCategory[] 
   // The path of the top item showing its categories
   const [expanded, setExpanded] = useState<string | null>(null);
   const panelId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
+  // However it closes, the focus goes back to the menu button, rather than to the top of the page
   useEffect(() => {
     if (!open) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      buttonRef.current?.focus();
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
   }, [open]);
 
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    buttonRef.current?.focus();
+  };
 
   return (
     <div className="lg:hidden">
-      <MenuButton open={open} panelId={panelId} onClick={() => setOpen((isOpen) => !isOpen)} />
+      <MenuButton ref={buttonRef} open={open} panelId={panelId} onClick={() => setOpen((isOpen) => !isOpen)} />
 
       {open && (
         <>
@@ -109,6 +123,16 @@ export default function MobileMenu({ categories }: { categories: MenuCategory[] 
                 })}
               </ul>
             </nav>
+            <ul className="border-t py-2">
+              {ACCOUNT_LINKS.map(({ href, label, icon: Icon }) => (
+                <li key={href}>
+                  <Link href={href} className="flex items-center gap-3 px-6 py-3 hover:bg-primary/5" onClick={close}>
+                    <Icon className="size-5 text-brand" aria-hidden="true" />
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
             <div className="flex items-center justify-between border-t px-6 py-3">
               <span>Theme</span>
               <span className="flex p-2">
@@ -126,9 +150,20 @@ export default function MobileMenu({ categories }: { categories: MenuCategory[] 
 }
 
 // The menu button. On its own, it stands in for the menu for the moment before the categories arrive.
-export function MenuButton({ open = false, panelId, onClick }: { open?: boolean; panelId?: string; onClick?: () => void }) {
+export function MenuButton({
+  ref,
+  open = false,
+  panelId,
+  onClick,
+}: {
+  ref?: Ref<HTMLButtonElement>;
+  open?: boolean;
+  panelId?: string;
+  onClick?: () => void;
+}) {
   return (
     <button
+      ref={ref}
       type="button"
       className="-ml-2 flex cursor-pointer p-2"
       aria-expanded={open}
