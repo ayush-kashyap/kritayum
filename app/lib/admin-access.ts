@@ -1,6 +1,7 @@
 import "server-only";
 import { requireDatabase } from "@/app/lib/db";
 import { isGrantableRole, type StaffRole } from "@/app/lib/staff-roles";
+import { StaffInviteModel } from "@/app/models/staff-invite";
 import { StaffMemberModel } from "@/app/models/staff-member";
 
 // Kept apart from admin.ts, which needs next/headers, so proxy.ts can use it too
@@ -38,6 +39,16 @@ export async function staffRoleFor(email: string): Promise<StaffRole | null> {
   await requireDatabase();
   const member = await StaffMemberModel.findOne({ email: email.trim().toLowerCase() }, { role: 1 }).lean();
   return member && isGrantableRole(member.role) ? member.role : null;
+}
+
+// What someone who just signed up can do in the panel, for the owners' alert: the role they have, or
+// the one a team invitation still waiting for them gives (they accept it once they have an account).
+// null for a customer.
+export async function panelAccessAtSignUp(email: string): Promise<{ role: StaffRole; invited: boolean } | null> {
+  const role = await staffRoleFor(email);
+  if (role) return { role, invited: false };
+  const invite = await StaffInviteModel.findOne({ email: email.trim().toLowerCase(), tokenExpiresAt: { $gt: new Date() } }, { role: 1 }).lean();
+  return invite && isGrantableRole(invite.role) ? { role: invite.role, invited: true } : null;
 }
 
 export function isAdminPath(pathname: string) {

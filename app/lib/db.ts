@@ -18,6 +18,13 @@ const RETRY_EVERY_MS = 10_000;
 // open (the free cluster allows 500 at once).
 const IDLE_CONNECTION_MS = 5_000;
 
+// The database the site's data is in: the live shop's, "kritayum", unless MONGO_DB_NAME names
+// another, like a separate one for development
+const LIVE_DATABASE = "kritayum";
+export const DATABASE_NAME = process.env.MONGO_DB_NAME?.trim() || LIVE_DATABASE;
+// Whether this is the live shop's database. Off it, files in R2 are never deleted (see r2.ts).
+export const onLiveDatabase = DATABASE_NAME === LIVE_DATABASE;
+
 type DatabaseState = {
   // The first connection attempt of this server. Only requests that arrive before it ends wait for it.
   firstAttempt?: Promise<void>;
@@ -82,9 +89,8 @@ async function attemptConnection(): Promise<void> {
   mongoose.set("bufferTimeoutMS", DATABASE_TIMEOUT_MS);
   try {
     await mongoose.connect(uri, {
-      // The connection string doesn't name a database: the app's data goes in "kritayum", or in
-      // MONGO_DB_NAME, like a separate database for development
-      dbName: process.env.MONGO_DB_NAME?.trim() || "kritayum",
+      // The connection string doesn't name a database
+      dbName: DATABASE_NAME,
       serverSelectionTimeoutMS: DATABASE_TIMEOUT_MS,
       heartbeatFrequencyMS: CHECK_EVERY_MS,
       connectTimeoutMS: CHECK_TIMEOUT_MS,

@@ -1,7 +1,8 @@
 import { Error as MongooseError, type Types } from "mongoose";
+import { panelAccessAtSignUp } from "@/app/lib/admin-access";
 import { moveGuestCartToAccount } from "@/app/lib/cart";
 import { isDatabaseUnavailable, isDuplicateKeyError, requireDatabase } from "@/app/lib/db";
-import { renderNewCustomerAlertEmail } from "@/app/lib/emails/order-email";
+import { renderSignUpAlertEmail } from "@/app/lib/emails/order-email";
 import { codeProblemResponse, crossSiteResponse, fromAnotherSite, readJsonBody, unavailableResponse } from "@/app/lib/http";
 import { checkLoginCode, normalizeEmail, consumeLoginCode } from "@/app/lib/login-code";
 import { hashPassword } from "@/app/lib/password";
@@ -103,7 +104,11 @@ export async function POST(request: Request) {
       try {
         user = await newUser.save();
         const joined = { name: user.name, email: user.email, joinedAt: user.createdAt ?? new Date() };
-        alertOwnersLater(`customer-${String(user._id)}`, () => ({ ...renderNewCustomerAlertEmail(joined), replyTo: joined.email }));
+        // Someone with a role in the panel, or invited to one, is told apart from a customer
+        alertOwnersLater(`customer-${String(user._id)}`, async () => ({
+          ...renderSignUpAlertEmail({ ...joined, access: await panelAccessAtSignUp(joined.email) }),
+          replyTo: joined.email,
+        }));
       } catch (error) {
         // Someone finished signing up with this email a moment ago. The code proves this is its
         // owner, so the password goes on that account.

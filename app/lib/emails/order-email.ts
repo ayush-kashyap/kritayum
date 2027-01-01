@@ -1,7 +1,7 @@
 // The emails about orders: to the customer when their order is placed, ships, is out for delivery,
 // is delivered or is cancelled by the shop, and when they ask for a return or replacement; to the
 // shop's support inbox about that request and about cancellations; and the owners' alerts about new
-// orders and new customers (sent through owner-alerts.ts). Dressed like the sign-in
+// orders and sign-ups (sent through owner-alerts.ts). Dressed like the sign-in
 // code email (login-code-email.ts): the cream page, the card with the logo, the Georgia heading.
 // Plain functions with nothing server-only, so they're easy to check.
 
@@ -17,6 +17,7 @@ import {
   type RequestReason,
 } from "../order-rules";
 import { returnSummary, type ProductReturns } from "../product-view";
+import { ROLES, type StaffRole } from "../staff-roles";
 import { LOW_STOCK } from "../stock";
 
 // The template's colours (login-code-email.ts)
@@ -610,20 +611,39 @@ export function renderOrderAlertEmail({ order, customer, adminUrl }: {
   };
 }
 
-// To the owners when someone creates an account. Replying goes to them.
-export function renderNewCustomerAlertEmail({ name, email, joinedAt }: { name: string; email: string; joinedAt: Date }): Rendered {
-  const subject = `New customer: ${name}`;
-  const intro = `${name} created an account.`;
+// To the owners when someone creates an account: a customer, or someone with a role in the admin
+// panel (access: their role, or the one a team invitation waiting for them gives). Replying goes to them.
+export function renderSignUpAlertEmail({
+  name,
+  email,
+  joinedAt,
+  access,
+}: {
+  name: string;
+  email: string;
+  joinedAt: Date;
+  access: { role: StaffRole; invited: boolean } | null;
+}): Rendered {
+  const role = access ? ROLES[access.role].label : null;
+  const accessText = access && (access.invited ? `Invited as ${role}` : role);
+  const subject = accessText ? `Team sign-up: ${name} (${accessText})` : `New customer: ${name}`;
+  const intro = !access
+    ? `${name} created an account.`
+    : access.invited
+      ? `${name} created an account. They've been invited to the team as ${role}.`
+      : `${name} created an account. They have ${role} access to the admin panel.`;
   const details: [string, string][] = [
     ["Name", name],
     ["Email", email],
+    ...(accessText ? [["Panel access", accessText] as [string, string]] : []),
     ["Joined", alertTime(joinedAt)],
   ];
   const body = [paragraph(escapeHtml(intro)), rows(details)].join("\n");
   const text = [intro, details.map(([label, value]) => `${label}: ${value}`).join("\n")].join("\n\n");
+  const heading = access ? "Team sign-up" : "New customer";
   return {
     subject,
-    html: layout({ title: subject, preview: intro, heading: "New customer", body, footer: "Sent to the Kritayum owners when someone creates an account." }),
+    html: layout({ title: subject, preview: intro, heading, body, footer: "Sent to the Kritayum owners when someone creates an account." }),
     text: `${text}\n`,
   };
 }

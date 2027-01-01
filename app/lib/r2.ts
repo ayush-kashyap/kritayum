@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { AwsClient } from "aws4fetch";
 import { DESIGN_TYPES } from "./custom-print";
+import { onLiveDatabase } from "./db";
 import { readImageInfo, type ImageInfo } from "./image-size";
 import { PHOTO_TYPES } from "./product-form";
 import { R2_PUBLIC_URL } from "./product-view";
@@ -119,10 +120,18 @@ export async function readStoredDesign(key: string): Promise<StoredDesign | "unr
   return { ...info, bytes: total };
 }
 
+// The bucket can hold the live shop's files, so a site on another database, like one for development,
+// never deletes any: its products and orders aren't the live ones, so it can't tell which are still used
+function mayDelete(key: string) {
+  if (onLiveDatabase) return true;
+  console.warn(`Not deleting ${key} from R2: this site isn't on the live database`);
+  return false;
+}
+
 // Deletes a design that can't be used. Already gone is fine.
 export async function deleteStoredDesign(key: string) {
   const settings = r2Settings();
-  if (!settings) return;
+  if (!settings || !mayDelete(key)) return;
   const response = await clientFor(settings).fetch(`${settings.endpoint}/${settings.bucket}/${key}`, { method: "DELETE", cache: "no-store" });
   await response.arrayBuffer();
 }
@@ -131,11 +140,11 @@ export async function deleteStoredDesign(key: string) {
 const isStoredKey = (key: string) => /^[A-Za-z0-9][A-Za-z0-9._/-]{0,299}$/.test(key) && !key.split("/").includes("..");
 
 // Deletes one file from the bucket, like a product photo or a design nobody needs any more. Already
-// gone is fine. Does nothing while R2 isn't set up, or for anything that isn't a key. Throws when R2
-// refuses.
+// gone is fine. Does nothing while R2 isn't set up, off the live database, or for anything that isn't
+// a key. Throws when R2 refuses.
 export async function deleteStoredFile(key: string) {
   const settings = r2Settings();
-  if (!settings || !isStoredKey(key)) return;
+  if (!settings || !isStoredKey(key) || !mayDelete(key)) return;
   const response = await clientFor(settings).fetch(`${settings.endpoint}/${settings.bucket}/${key}`, { method: "DELETE", cache: "no-store" });
   await response.arrayBuffer();
   if (!response.ok && response.status !== 404) throw new Error(`R2 answered ${response.status} deleting ${key}`);
